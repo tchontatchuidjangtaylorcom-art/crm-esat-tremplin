@@ -40,6 +40,9 @@ const LIBELLES_STATUT = {
   refus: "Refus (dossier clos)",
   mort: "Mort (dossier clos)",
   doublon: "Doublon d'une autre fiche",
+  hors_champ_effectif: "Hors champ — moins de 20 salariés",
+  hors_champ_jeune: "Hors champ — créée il y a moins de 5 ans",
+  introuvable_sirene: "Introuvable dans le répertoire Sirene",
 };
 
 function formatMontant(n) {

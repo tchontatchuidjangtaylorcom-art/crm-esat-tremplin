@@ -1372,7 +1372,14 @@ app.get("/api/lots", exigerAuth, (req, res) => {
 // enrichissement INSEE, classification public/privé, et purge immédiate en
 // archives si l'entreprise est déjà radiée. Réutilisée par la recherche unitaire
 // et par l'import par lot.
-async function creerLeadDepuisSiren(siren, { lot = null, categorieForcee = null, assigneA = null, utilisateur } = {}) {
+// `statutForce`/`motifExclusion` : import en lot d'une fiche hors champ OETH
+// (moins de 20 salariés, créée il y a moins de 5 ans — voir importFichier.js)
+// — la fiche est quand même créée avec toutes ses données Sirene plutôt que
+// silencieusement jetée, mais directement archivée sous ce statut avec la
+// vraie raison en commentaire (demande du fondateur 2026-11-27 : pouvoir
+// vérifier/prouver, fiche par fiche, qu'une liste de prospects achetée
+// contenait des entreprises hors champ, plutôt que de perdre la trace).
+async function creerLeadDepuisSiren(siren, { lot = null, categorieForcee = null, assigneA = null, utilisateur, statutForce = null, motifExclusion = null } = {}) {
   // Tolère un SIRET (14 chiffres) collé à la place d'un SIREN : n'en garde
   // que les 9 premiers chiffres plutôt que de rejeter l'entreprise (voir
   // normaliserSiren dans insee.js).
@@ -1459,7 +1466,16 @@ async function creerLeadDepuisSiren(siren, { lot = null, categorieForcee = null,
   };
 
   if (procedure !== undefined) appliquerProcedureCollective(nouvelle, procedure);
-  const archivee = !donnees.actif || nouvelle.statut === "mort";
+  if (statutForce && nouvelle.statut !== "mort") {
+    nouvelle.statut = statutForce;
+    nouvelle.commentaires.unshift({
+      id: nanoid(),
+      date: new Date().toISOString(),
+      auteur: "Système",
+      texte: `Fiche hors champ OETH : ${motifExclusion} — archivée automatiquement, aucune action requise.`,
+    });
+  }
+  const archivee = !donnees.actif || nouvelle.statut === "mort" || Boolean(statutForce);
   if (archivee) {
     db.data.archives.push(nouvelle);
   } else {

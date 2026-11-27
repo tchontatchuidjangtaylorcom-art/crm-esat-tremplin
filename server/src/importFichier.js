@@ -19,8 +19,11 @@
 // lignes (voir l'incident de coût passé sur la recherche IA automatique).
 // Seules les fiches encore sans téléphone après cette reprise partent en
 // file de recherche IA.
+import { nanoid } from "nanoid";
 import db from "./db.js";
 import { normaliserSiren, rechercherEntrepriseParSiren, rechercherEntreprises } from "./insee.js";
+import { equipeDeCreation } from "./equipes.js";
+import { espaceCourant } from "./espaces.js";
 
 const TAILLE_MAX_APPEL = 25;
 const PAUSE_SIRENE_MS = 300;
@@ -66,6 +69,59 @@ function creeeIlYaMoinsDe5Ans(dateCreation) {
   return d > limite;
 }
 
+// Nom saisi introuvable dans Sirene (aucune donnée officielle disponible) :
+// fiche minimale quand même créée et archivée, plutôt que perdue — mêmes
+// raisons que statutForce/motifExclusion sur creerLeadDepuisSiren (voir
+// index.js) : pouvoir vérifier/prouver qu'une liste de prospects achetée
+// contenait des entrées ne correspondant à aucune entreprise réelle.
+function creerFicheIntrouvable({ nomSaisi, email, lot, assigneA, utilisateur }) {
+  const emailValide = email && EMAIL_VALIDE.test(email) ? email : "";
+  const fiche = {
+    id: nanoid(),
+    espace: espaceCourant(),
+    equipeId: equipeDeCreation({ assigneA, utilisateur }),
+    nom: nomSaisi,
+    siret: "",
+    formeJuridique: "",
+    adresse: "",
+    codePostal: "",
+    ville: "",
+    secteurActivite: "",
+    secteurPublic: false,
+    categorieForcee: null,
+    assigneA,
+    assignationVue: !assigneA || assigneA === utilisateur?.id,
+    dateAssignation: assigneA ? new Date().toISOString() : null,
+    dateCreation: null,
+    effectif: null,
+    effectifBeneficiaire: 0,
+    typeContrat: "-",
+    esatAssocie: "-",
+    statut: "introuvable_sirene",
+    lot,
+    partManquant: null,
+    partDebutOp: null,
+    partFinOp: null,
+    contact: { nom: "-", fonction: "-", telephone: "", email: emailValide, telephoneInvalide: false },
+    dateRappel: null,
+    dateRdv: null,
+    commentaires: [
+      {
+        id: nanoid(),
+        date: new Date().toISOString(),
+        auteur: "Système",
+        texte: `Fiche non rattachée au répertoire Sirene (nom saisi : « ${nomSaisi} ») — aucune entreprise correspondante trouvée${
+          lot ? ` — ${lot}` : ""
+        }. Archivée automatiquement, aucune action requise.`,
+      },
+    ],
+    historiqueAppels: [],
+    emails: [],
+  };
+  db.data.archives.push(fiche);
+  return fiche;
+}
+
 export function enregistrerRoutesImportFichier(
   app,
   { exigerAdmin, creerLeadDepuisSiren, estDejaConnu, findEntreprise, mettreEnFileRechercheIA }
@@ -100,27 +156,48 @@ export function enregistrerRoutesImportFichier(
           donnees = meilleureCorrespondance(entree.nom, resultatsNom);
         }
         if (!donnees) {
-          resultats.push({ saisie, statut: "introuvable", motif: "introuvable dans le répertoire Sirene" });
+          // Fiche quand même créée (archivée, statut "introuvable_sirene") :
+          // rien n'est perdu silencieusement, voir creerFicheIntrouvable
+          // ci-dessus.
+          creerFicheIntrouvable({ nomSaisi: saisie, email: entree.email, lot, assigneA, utilisateur: req.utilisateur });
+          resultats.push({ saisie, statut: "introuvable", motif: "introuvable dans le répertoire Sirene — fiche créée et archivée" });
           continue;
         }
 
         const ligne = { saisie, nom: donnees.nom, siren: donnees.siren, ville: donnees.ville };
-        // 2. Filtres.
+        // 2. Filtres — une fiche hors champ (moins de 20 salariés, moins de 5
+        // ans) est quand même créée et archivée sous un statut dédié plutôt
+        // que jetée (statutForce/motifExclusion, voir creerLeadDepuisSiren) ;
+        // une entreprise fermée est traitée par le chemin normal ci-dessous,
+        // qui l'archive déjà correctement en statut "mort".
         if (estDejaConnu(donnees.siren)) {
           resultats.push({ ...ligne, statut: "existant", motif: "déjà dans le CRM" });
-        } else if (!donnees.actif) {
-          resultats.push({ ...ligne, statut: "ecartee", motif: "entreprise fermée" });
-        } else if ((donnees.effectifEstime || 0) < 20) {
-          resultats.push({ ...ligne, statut: "ecartee", motif: `moins de 20 salariés (${donnees.trancheEffectifLabel})` });
-        } else if (creeeIlYaMoinsDe5Ans(donnees.dateCreation)) {
-          resultats.push({ ...ligne, statut: "ecartee", motif: `créée il y a moins de 5 ans (${donnees.dateCreation})` });
         } else {
+          let statutForce = null;
+          let motifExclusion = null;
+          if ((donnees.effectifEstime || 0) < 20) {
+            statutForce = "hors_champ_effectif";
+            motifExclusion = `moins de 20 salariés (${donnees.trancheEffectifLabel})`;
+          } else if (creeeIlYaMoinsDe5Ans(donnees.dateCreation)) {
+            statutForce = "hors_champ_jeune";
+            motifExclusion = `créée il y a moins de 5 ans (${donnees.dateCreation})`;
+          }
           // 3. Création de la fiche.
-          const { existant, liquidation, entreprise } = await creerLeadDepuisSiren(donnees.siren, { lot, assigneA, utilisateur: req.utilisateur });
+          const { existant, liquidation, entreprise } = await creerLeadDepuisSiren(donnees.siren, {
+            lot,
+            assigneA,
+            utilisateur: req.utilisateur,
+            statutForce,
+            motifExclusion,
+          });
           if (existant || !entreprise) {
             resultats.push({ ...ligne, statut: "existant", motif: "déjà dans le CRM" });
           } else if (liquidation) {
             resultats.push({ ...ligne, statut: "ecartee", motif: "liquidation judiciaire (BODACC) — fiche archivée" });
+          } else if (statutForce) {
+            resultats.push({ ...ligne, statut: "ecartee", motif: `${motifExclusion} — fiche créée et archivée` });
+          } else if (!donnees.actif) {
+            resultats.push({ ...ligne, statut: "ecartee", motif: "entreprise fermée — fiche créée et archivée" });
           } else {
             const fiche = findEntreprise(entreprise.id);
             if (fiche && donnees.dateCreation) fiche.dateCreation = donnees.dateCreation;

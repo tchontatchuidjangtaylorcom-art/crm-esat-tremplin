@@ -35,6 +35,25 @@ export const STATUTS = {
   refus: { label: "Refus", badge: "bg-rose-100 text-rose-700 border border-rose-300" },
   mort: { label: "Mort", badge: "bg-neutral-800 text-white border border-neutral-900" },
   doublon: { label: "Doublon", badge: "bg-stone-200 text-stone-700 border border-stone-400" },
+  // Posés automatiquement par l'import en lot (voir importFichier.js côté
+  // serveur) : la fiche est quand même créée et archivée plutôt que jetée,
+  // pour pouvoir vérifier/prouver fiche par fiche qu'une liste de prospects
+  // achetée contenait des entrées hors champ OETH ou introuvables.
+  hors_champ_effectif: {
+    label: "Hors champ (< 20 sal.)",
+    badge: "bg-slate-200 text-slate-700 border border-slate-400",
+    titre: "Moins de 20 salariés — non assujetti à l'obligation OETH",
+  },
+  hors_champ_jeune: {
+    label: "Hors champ (< 5 ans)",
+    badge: "bg-slate-200 text-slate-700 border border-slate-400",
+    titre: "Entreprise créée il y a moins de 5 ans — exonérée de l'obligation OETH",
+  },
+  introuvable_sirene: {
+    label: "Introuvable (Sirene)",
+    badge: "bg-stone-200 text-stone-600 border border-stone-400",
+    titre: "Aucune entreprise correspondante trouvée dans le répertoire Sirene",
+  },
 };
 
 // Statuts qui font quitter le pipeline actif (archivage automatique côté
@@ -42,7 +61,15 @@ export const STATUTS = {
 // compter dans les indicateurs de la file active. "conforme" est distinct de
 // "refus"/"mort" — un dossier réglé n'est pas un échec de prospection.
 // "doublon" : même entreprise qu'une autre fiche — archivée mais conservée.
-export const STATUTS_ARCHIVES = ["conforme", "refus", "mort", "doublon"];
+export const STATUTS_ARCHIVES = [
+  "conforme",
+  "refus",
+  "mort",
+  "doublon",
+  "hors_champ_effectif",
+  "hors_champ_jeune",
+  "introuvable_sirene",
+];
 
 // Ordre d'affichage des compteurs sur le tableau de bord. "refus"/"mort" en
 // sont délibérément absents : ces dossiers sont archivés automatiquement dès
