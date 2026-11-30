@@ -591,6 +591,27 @@ export const api = {
       body: JSON.stringify({ prenom: prenom || "", nom: nom || "", email, telephone: telephone || "" }),
     }).then(handle),
 
+  // Import manuel (manager ou admin, sans Sirène ni IA) et demande
+  // d'autorisation pour l'import par Sirène — voir server/src/importFichier.js.
+  importerManuel: ({ entrees, lot, assigneA }) =>
+    fetch(`${BASE}/leads/import-manuel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entrees, lot, assigneA: assigneA || null }),
+    }).then(handle),
+
+  demanderImportSirene: (message) =>
+    fetch(`${BASE}/leads/demande-import-sirene`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: message || "" }),
+    }).then(handle),
+
+  listDemandesImportSirene: () => fetch(`${BASE}/leads/demandes-import-sirene`).then(handle),
+
+  traiterDemandeImportSirene: (id) =>
+    fetch(`${BASE}/leads/demandes-import-sirene/${id}/traiter`, { method: "POST" }).then(handle),
+
   creerEquipe: ({ nom, espace, managerId }) =>
     fetch(`${BASE}/equipes`, {
       method: "POST",

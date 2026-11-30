@@ -1186,6 +1186,7 @@ app.post("/api/ia/corriger-texte", exigerAdmin, async (req, res) => {
 // des numéros et du contact RH, dans la même file que les autres imports.
 enregistrerRoutesImportFichier(app, {
   exigerAdmin,
+  exigerAuth,
   creerLeadDepuisSiren,
   estDejaConnu,
   findEntreprise,

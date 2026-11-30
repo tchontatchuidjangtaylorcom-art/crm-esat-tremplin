@@ -136,6 +136,13 @@ export async function initDb() {
     db.data.signalementsVigilance = [];
     aEcrire = true;
   }
+  // Demandes d'un manager pour importer un lot par Sirène (coût réel par
+  // appel, réservé aux admins — voir importFichier.js) : juste la trace de
+  // la demande, l'import ne se lance jamais automatiquement.
+  if (!db.data.demandesImportSirene) {
+    db.data.demandesImportSirene = [];
+    aEcrire = true;
+  }
   // Espace AcademTrade (formation trading, voir academtrade.js) : comptes
   // clients finaux (distincts de db.data.utilisateurs, réservé au personnel),
   // leurs positions simulées, et leurs demandes de retrait.

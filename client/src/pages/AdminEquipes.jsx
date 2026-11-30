@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
+import { formatDateHeure } from "../constants.js";
 import SelecteurPersonne from "../components/SelecteurPersonne.jsx";
 
 const CHAMPS_MAIL_VIDES = { smtpHost: "", smtpPort: "", imapHost: "", imapPort: "", user: "", password: "", from: "", replyTo: "" };
@@ -39,7 +40,31 @@ export default function AdminEquipes() {
     charger();
     api.listUtilisateurs().then(setUtilisateurs).catch(() => {});
     chargerEspaces();
+    chargerDemandesSirene();
   }, []);
+
+  // Demandes d'un manager pour importer un lot par Sirène (coût réel par
+  // appel, voir server/src/importFichier.js) : ce manager n'a pas accès à
+  // l'import Sirène lui-même, il ne peut qu'en demander l'autorisation ici.
+  const [demandesSirene, setDemandesSirene] = useState([]);
+  const [traitementDemande, setTraitementDemande] = useState(null);
+
+  function chargerDemandesSirene() {
+    api
+      .listDemandesImportSirene()
+      .then((d) => setDemandesSirene(d.demandes))
+      .catch(() => {});
+  }
+
+  async function traiterDemande(id) {
+    setTraitementDemande(id);
+    try {
+      await api.traiterDemandeImportSirene(id);
+      chargerDemandesSirene();
+    } finally {
+      setTraitementDemande(null);
+    }
+  }
 
   const [nom, setNom] = useState("");
   const [espace, setEspace] = useState("oeth");
@@ -240,6 +265,35 @@ export default function AdminEquipes() {
           Un bureau (Cameroun, Paris…) = une équipe. Son manager voit toutes ses fiches, ses agents n'y voient que les
           leurs. Attribuez l'équipe de chaque compte depuis la page « Gestion des accès ».
         </p>
+
+        {demandesSirene.length > 0 && (
+          <div className="mb-8 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-xl p-4">
+            <h2 className="text-sm font-semibold text-amber-800 dark:text-amber-200 mb-2">
+              🔔 Demandes d'import par Sirène en attente ({demandesSirene.length})
+            </h2>
+            <ul className="space-y-2">
+              {demandesSirene.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900 dark:text-amber-100">
+                  <span>
+                    <strong>{d.managerNom}</strong> (équipe {d.equipeNom || "—"}) — {formatDateHeure(d.dateCreation)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => traiterDemande(d.id)}
+                    disabled={traitementDemande === d.id}
+                    className="rounded-lg border border-amber-400 text-amber-800 dark:text-amber-200 text-xs px-2.5 py-1 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-40"
+                  >
+                    {traitementDemande === d.id ? "…" : "Marquer comme traitée"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+              Faites l'import vous-même depuis le tableau de bord (« + Importer un lot d'entreprises »), puis marquez la
+              demande comme traitée.
+            </p>
+          </div>
+        )}
 
         <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-100 mb-1">Boîte mail par espace</h2>
         <p className="text-xs text-slate-400 dark:text-slate-500 mb-3">

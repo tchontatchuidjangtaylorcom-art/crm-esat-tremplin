@@ -22,8 +22,21 @@
 import { nanoid } from "nanoid";
 import db from "./db.js";
 import { normaliserSiren, rechercherEntrepriseParSiren, rechercherEntreprises } from "./insee.js";
-import { equipeDeCreation } from "./equipes.js";
+import { equipeDeCreation, estManager, equipeParId } from "./equipes.js";
 import { espaceCourant } from "./espaces.js";
+import { estAdmin } from "./auth.js";
+
+// Un manager (sans accès admin) peut importer manuellement SES PROPRES
+// fichiers (voir creerFicheManuelle/POST /api/leads/import-manuel plus bas) —
+// demande du fondateur (2026-11-30) : il n'a plus besoin de faire relayer
+// chaque fichier par un administrateur. L'import par Sirène/recherche IA
+// reste réservé aux administrateurs (coût réel par appel — voir l'incident
+// passé de recherche IA automatique) : un manager qui le tente obtient un
+// message l'invitant à demander l'autorisation (POST /api/leads/
+// demande-import-sirene ci-dessous), jamais l'import lui-même.
+function managerOuAdmin(utilisateur) {
+  return estAdmin(utilisateur) || Boolean(estManager(utilisateur) && utilisateur.equipeId);
+}
 
 const TAILLE_MAX_APPEL = 25;
 const PAUSE_SIRENE_MS = 300;
@@ -122,9 +135,88 @@ function creerFicheIntrouvable({ nomSaisi, email, lot, assigneA, utilisateur }) 
   return fiche;
 }
 
+const TAILLE_MAX_IMPORT_MANUEL = 300;
+
+// Fiche créée manuellement par un manager (ou un administrateur) à partir
+// d'un fichier qu'il a déjà — sans recherche Sirène ni IA (voir
+// managerOuAdmin ci-dessus et POST /api/leads/import-manuel plus bas) :
+// l'entreprise est prise telle quelle, directement dans le pipeline actif
+// (contrairement à creerFicheIntrouvable, PAS archivée), statut "nouveau"
+// habituel. Sans numéro de téléphone fourni dans le fichier, la fiche reste
+// simplement sans numéro (comme n'importe quelle autre fiche sans numéro) —
+// un commentaire système le rappelle plutôt que d'inventer une valeur dans
+// le champ téléphone, qui resterait lisible par le dialer/les SMS.
+function creerFicheManuelle({ nom, email, telephone, contactNom, contactFonction, lot, equipeId, assigneA, utilisateur }) {
+  const emailValide = email && EMAIL_VALIDE.test(email) ? email : "";
+  const telephonePropre = String(telephone || "").trim();
+  const fiche = {
+    id: nanoid(),
+    espace: espaceCourant(),
+    equipeId,
+    nom,
+    siret: "",
+    formeJuridique: "",
+    adresse: "",
+    codePostal: "",
+    ville: "",
+    secteurActivite: "",
+    secteurPublic: false,
+    categorieForcee: null,
+    assigneA: assigneA || null,
+    assignationVue: !assigneA || assigneA === utilisateur?.id,
+    dateAssignation: assigneA ? new Date().toISOString() : null,
+    dateCreation: null,
+    effectif: null,
+    effectifBeneficiaire: 0,
+    typeContrat: "-",
+    esatAssocie: "-",
+    statut: "nouveau",
+    lot,
+    partManquant: null,
+    partDebutOp: null,
+    partFinOp: null,
+    contact: {
+      nom: String(contactNom || "").trim() || "-",
+      fonction: String(contactFonction || "").trim() || "-",
+      telephone: telephonePropre,
+      email: emailValide,
+      telephoneInvalide: false,
+    },
+    dateRappel: null,
+    dateRdv: null,
+    commentaires: [
+      {
+        id: nanoid(),
+        date: new Date().toISOString(),
+        auteur: "Système",
+        texte:
+          `Fiche importée manuellement par ${utilisateur?.prenom || utilisateur?.email || "un manager"}` +
+          (lot ? ` — ${lot}` : "") +
+          " (pas de recherche Sirène ni IA)." +
+          (telephonePropre ? "" : " Numéro de téléphone à venir."),
+      },
+    ],
+    historiqueAppels: [],
+    emails: [],
+  };
+  db.data.entreprises.push(fiche);
+  return fiche;
+}
+
+// Fiches déjà connues (actives ou archivées) dont l'e-mail de contact
+// correspond — même esprit que estDejaConnu (par SIREN) mais pour un import
+// manuel, qui n'a pas de SIREN : évite de recréer deux fois la même fiche en
+// réimportant par erreur le même fichier.
+function dejaConnuParEmail(emailValide) {
+  if (!emailValide) return false;
+  const cle = emailValide.toLowerCase();
+  const correspond = (e) => (e.contact?.email || "").toLowerCase() === cle;
+  return db.data.entreprises.some(correspond) || db.data.archives.some(correspond);
+}
+
 export function enregistrerRoutesImportFichier(
   app,
-  { exigerAdmin, creerLeadDepuisSiren, estDejaConnu, findEntreprise, mettreEnFileRechercheIA }
+  { exigerAdmin, exigerAuth, creerLeadDepuisSiren, estDejaConnu, findEntreprise, mettreEnFileRechercheIA }
 ) {
   app.post("/api/leads/import-fichier", exigerAdmin, async (req, res) => {
     const entrees = Array.isArray(req.body.entrees) ? req.body.entrees : [];
@@ -240,5 +332,106 @@ export function enregistrerRoutesImportFichier(
     const aEnrichir = creees.filter((f) => !f.contact.telephone);
     const avecIA = rechercheIA && aEnrichir.length > 0 && mettreEnFileRechercheIA(aEnrichir);
     res.status(201).json({ lot, resultats, rechercheIA: Boolean(avecIA), nbAvecIA: aEnrichir.length });
+  });
+
+  // Import manuel (manager ou admin) : des entreprises déjà connues de
+  // l'appelant (nom, e-mail, contact…), prises telles quelles — AUCUNE
+  // recherche Sirène ni IA (voir managerOuAdmin et creerFicheManuelle
+  // ci-dessus). Un manager ne peut créer que dans SA PROPRE équipe
+  // (equipeId tiré de req.utilisateur, jamais d'un paramètre client) ; un
+  // administrateur peut cibler n'importe quelle équipe via equipeId.
+  app.post("/api/leads/import-manuel", exigerAuth, async (req, res) => {
+    if (!managerOuAdmin(req.utilisateur)) {
+      return res.status(403).json({ error: "Réservé aux administrateurs et aux managers d'équipe." });
+    }
+    const entrees = Array.isArray(req.body.entrees) ? req.body.entrees : [];
+    const lot = String(req.body.lot || "").trim();
+    const estManagerSeul = !estAdmin(req.utilisateur);
+    const equipeId = estManagerSeul ? req.utilisateur.equipeId : req.body.equipeId || req.utilisateur.equipeId || null;
+    if (equipeId && !equipeParId(equipeId)) return res.status(400).json({ error: "Équipe inconnue." });
+    const assigneA = req.body.assigneA || null;
+    // Un manager ne peut assigner qu'à un membre de SA PROPRE équipe.
+    if (assigneA && estManagerSeul) {
+      const agent = db.data.utilisateurs.find((u) => u.id === assigneA);
+      if (!agent || agent.equipeId !== req.utilisateur.equipeId) {
+        return res.status(400).json({ error: "Vous ne pouvez assigner qu'à un membre de votre équipe." });
+      }
+    }
+    if (!lot) return res.status(400).json({ error: "Le nom du lot est requis." });
+    if (entrees.length === 0) return res.status(400).json({ error: "Aucune entreprise à importer." });
+    if (entrees.length > TAILLE_MAX_IMPORT_MANUEL) {
+      return res.status(400).json({ error: `${TAILLE_MAX_IMPORT_MANUEL} entreprises maximum par import.` });
+    }
+
+    const resultats = [];
+    for (const entree of entrees) {
+      const nom = String(entree.nom || "").trim();
+      if (!nom) {
+        resultats.push({ saisie: entree.nom || "", statut: "erreur", motif: "nom de l'entreprise manquant" });
+        continue;
+      }
+      const emailValide = entree.email && EMAIL_VALIDE.test(entree.email) ? entree.email : "";
+      if (dejaConnuParEmail(emailValide)) {
+        resultats.push({ saisie: nom, nom, statut: "existant", motif: "déjà dans le CRM (même e-mail)" });
+        continue;
+      }
+      const fiche = creerFicheManuelle({
+        nom,
+        email: entree.email,
+        telephone: entree.telephone,
+        contactNom: entree.contactNom,
+        contactFonction: entree.contactFonction,
+        lot,
+        equipeId,
+        assigneA,
+        utilisateur: req.utilisateur,
+      });
+      resultats.push({ saisie: nom, nom, id: fiche.id, statut: "cree", email: Boolean(emailValide), telephone: Boolean(fiche.contact.telephone) });
+    }
+    await db.write();
+    res.status(201).json({ lot, resultats });
+  });
+
+  // Demande d'autorisation pour l'import par Sirène (manager uniquement —
+  // un admin l'a déjà) : ne lance AUCUN import, se contente d'enregistrer la
+  // demande pour qu'un administrateur la voie et réponde (voir
+  // GET /api/leads/demandes-import-sirene, réservé aux admins). Coût réel
+  // par appel Sirène/IA — voir l'incident passé de recherche IA automatique.
+  app.post("/api/leads/demande-import-sirene", exigerAuth, async (req, res) => {
+    if (!estManager(req.utilisateur) || !req.utilisateur.equipeId) {
+      return res.status(403).json({ error: "Réservé aux managers d'équipe." });
+    }
+    if (!Array.isArray(db.data.demandesImportSirene)) db.data.demandesImportSirene = [];
+    const equipe = equipeParId(req.utilisateur.equipeId);
+    const demande = {
+      id: nanoid(),
+      managerId: req.utilisateur.id,
+      managerNom: req.utilisateur.prenom || req.utilisateur.email,
+      equipeId: req.utilisateur.equipeId,
+      equipeNom: equipe?.nom || "",
+      message: String(req.body.message || "").trim().slice(0, 500),
+      dateCreation: new Date().toISOString(),
+      traitee: false,
+    };
+    db.data.demandesImportSirene.push(demande);
+    await db.write();
+    res.status(201).json({ ok: true });
+  });
+
+  // Demandes en attente, pour l'écran d'administration des équipes — voir
+  // AdminEquipes.jsx. Seules les demandes non traitées : une fois répondu
+  // (import fait ou refusé), l'admin la marque traitée ci-dessous.
+  app.get("/api/leads/demandes-import-sirene", exigerAdmin, (req, res) => {
+    const liste = Array.isArray(db.data.demandesImportSirene) ? db.data.demandesImportSirene : [];
+    res.json({ demandes: liste.filter((d) => !d.traitee).slice().reverse() });
+  });
+
+  app.post("/api/leads/demandes-import-sirene/:id/traiter", exigerAdmin, async (req, res) => {
+    const demande = (db.data.demandesImportSirene || []).find((d) => d.id === req.params.id);
+    if (!demande) return res.status(404).json({ error: "Demande introuvable." });
+    demande.traitee = true;
+    demande.dateTraitement = new Date().toISOString();
+    await db.write();
+    res.json({ ok: true });
   });
 }
