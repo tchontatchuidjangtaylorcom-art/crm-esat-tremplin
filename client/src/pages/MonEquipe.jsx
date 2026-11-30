@@ -270,94 +270,6 @@ export default function MonEquipe() {
         <p className="text-sm text-slate-400 dark:text-slate-500">Chargement…</p>
       ) : (
         <>
-          <form
-            onSubmit={ajouterMembre}
-            className="mb-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm p-4 space-y-3"
-          >
-            <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">+ Ajouter un agent à mon équipe</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Le compte est créé avec le rôle agent, dans votre équipe — la personne reçoit un mail avec un lien de connexion
-              et un mot de passe provisoire qu'elle devra remplacer à sa première connexion.
-            </p>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="block text-xs text-slate-500 dark:text-slate-400">
-                Prénom
-                <input type="text" required value={prenom} onChange={(e) => setPrenom(e.target.value)} className={`${champInput} w-36`} />
-              </label>
-              <label className="block text-xs text-slate-500 dark:text-slate-400">
-                Nom
-                <input type="text" required value={nom} onChange={(e) => setNom(e.target.value)} className={`${champInput} w-36`} />
-              </label>
-              <label className="block text-xs text-slate-500 dark:text-slate-400">
-                E-mail
-                <input
-                  type="email"
-                  required
-                  placeholder="prenom.nom@exemple.fr"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={`${champInput} w-64`}
-                />
-              </label>
-              <label className="block text-xs text-slate-500 dark:text-slate-400">
-                Téléphone (optionnel)
-                <input type="tel" value={telephone} onChange={(e) => setTelephone(e.target.value)} className={`${champInput} w-40`} />
-              </label>
-              <button
-                type="submit"
-                disabled={creation || !prenom.trim() || !nom.trim() || !email.trim()}
-                className="rounded-lg bg-marine-800 hover:bg-marine-900 dark:bg-marine-200 dark:hover:bg-marine-300 text-white dark:text-marine-900 text-sm font-medium px-4 py-2 disabled:opacity-40"
-              >
-                {creation ? "Création…" : "Ajouter"}
-              </button>
-            </div>
-            {erreurCreation && <p className="text-sm text-red-600 dark:text-red-400">{erreurCreation}</p>}
-            {confirmationCreation && <p className="text-sm text-emerald-600 dark:text-emerald-400">{confirmationCreation}</p>}
-          </form>
-
-          <h2 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Membres de l'équipe</h2>
-          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-x-auto mb-8">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wide">
-                  <th className="px-4 py-3 text-left">Prénom</th>
-                  <th className="px-4 py-3 text-left">Nom</th>
-                  <th className="px-4 py-3 text-left">Email</th>
-                  <th className="px-4 py-3 text-left">Rôle</th>
-                  <th className="px-4 py-3 text-left">Statut</th>
-                  <th className="px-4 py-3 text-left">Depuis</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                {donnees.membres.map((m) => (
-                  <tr key={m.id}>
-                    <td className="px-4 py-3 text-slate-800 dark:text-slate-100">{m.prenom || "-"}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.nom || "-"}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.email}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{libelleRole(m.role)}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold border ${
-                          LIBELLES_STATUT_COMPTE[m.statut]?.classe || ""
-                        }`}
-                      >
-                        {LIBELLES_STATUT_COMPTE[m.statut]?.label || m.statut}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-400 dark:text-slate-500">{formatDate(m.dateCreation)}</td>
-                  </tr>
-                ))}
-                {donnees.membres.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400 dark:text-slate-500">
-                      Aucun membre pour l'instant.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
           {/* Import manuel : sans Sirène ni IA, voir server/src/importFichier.js. */}
           <div className="mb-8 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm">
             <button
@@ -605,6 +517,94 @@ export default function MonEquipe() {
               })}
             </div>
           )}
+
+          <form
+            onSubmit={ajouterMembre}
+            className="mb-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm p-4 space-y-3"
+          >
+            <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">+ Ajouter un agent à mon équipe</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Le compte est créé avec le rôle agent, dans votre équipe — la personne reçoit un mail avec un lien de connexion
+              et un mot de passe provisoire qu'elle devra remplacer à sa première connexion.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block text-xs text-slate-500 dark:text-slate-400">
+                Prénom
+                <input type="text" required value={prenom} onChange={(e) => setPrenom(e.target.value)} className={`${champInput} w-36`} />
+              </label>
+              <label className="block text-xs text-slate-500 dark:text-slate-400">
+                Nom
+                <input type="text" required value={nom} onChange={(e) => setNom(e.target.value)} className={`${champInput} w-36`} />
+              </label>
+              <label className="block text-xs text-slate-500 dark:text-slate-400">
+                E-mail
+                <input
+                  type="email"
+                  required
+                  placeholder="prenom.nom@exemple.fr"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={`${champInput} w-64`}
+                />
+              </label>
+              <label className="block text-xs text-slate-500 dark:text-slate-400">
+                Téléphone (optionnel)
+                <input type="tel" value={telephone} onChange={(e) => setTelephone(e.target.value)} className={`${champInput} w-40`} />
+              </label>
+              <button
+                type="submit"
+                disabled={creation || !prenom.trim() || !nom.trim() || !email.trim()}
+                className="rounded-lg bg-marine-800 hover:bg-marine-900 dark:bg-marine-200 dark:hover:bg-marine-300 text-white dark:text-marine-900 text-sm font-medium px-4 py-2 disabled:opacity-40"
+              >
+                {creation ? "Création…" : "Ajouter"}
+              </button>
+            </div>
+            {erreurCreation && <p className="text-sm text-red-600 dark:text-red-400">{erreurCreation}</p>}
+            {confirmationCreation && <p className="text-sm text-emerald-600 dark:text-emerald-400">{confirmationCreation}</p>}
+          </form>
+
+          <h2 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Membres de l'équipe</h2>
+          <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-x-auto mb-8">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-900 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wide">
+                  <th className="px-4 py-3 text-left">Prénom</th>
+                  <th className="px-4 py-3 text-left">Nom</th>
+                  <th className="px-4 py-3 text-left">Email</th>
+                  <th className="px-4 py-3 text-left">Rôle</th>
+                  <th className="px-4 py-3 text-left">Statut</th>
+                  <th className="px-4 py-3 text-left">Depuis</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                {donnees.membres.map((m) => (
+                  <tr key={m.id}>
+                    <td className="px-4 py-3 text-slate-800 dark:text-slate-100">{m.prenom || "-"}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.nom || "-"}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{m.email}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{libelleRole(m.role)}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                          LIBELLES_STATUT_COMPTE[m.statut]?.classe || ""
+                        }`}
+                      >
+                        {LIBELLES_STATUT_COMPTE[m.statut]?.label || m.statut}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-400 dark:text-slate-500">{formatDate(m.dateCreation)}</td>
+                  </tr>
+                ))}
+                {donnees.membres.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400 dark:text-slate-500">
+                      Aucun membre pour l'instant.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </div>
