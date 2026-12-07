@@ -512,6 +512,22 @@ export default function MonEquipe() {
                     <p className="text-xs text-slate-500 mt-1.5">
                       <strong className="text-emerald-700">{c.envoyes} envoyés</strong> · {c.restants} restants · {c.erreurs} erreurs · {c.ignores} écartés · {c.total} au total
                     </p>
+                    {c.motifPause && <p className="text-xs text-amber-700 mt-1">{c.motifPause}</p>}
+                    {c.derniersEnvois?.length > 0 && (
+                      <details className="mt-2 text-xs text-slate-500">
+                        <summary className="cursor-pointer">Derniers envois</summary>
+                        <ul className="mt-1 space-y-0.5">
+                          {c.derniersEnvois.map((e, i) => (
+                            <li key={i}>
+                              {formatDateHeure(e.date)} — {e.nom} ({e.email}) :{" "}
+                              <span className={e.statut === "envoye" ? "text-emerald-700" : e.statut === "erreur" ? "text-red-600" : "text-slate-500"}>
+                                {e.statut === "envoye" ? "envoyé" : e.statut === "erreur" ? `erreur — ${e.erreur}` : `écarté — ${e.erreur}`}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                   </div>
                 );
               })}
