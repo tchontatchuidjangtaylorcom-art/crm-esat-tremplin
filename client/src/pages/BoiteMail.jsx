@@ -416,6 +416,45 @@ function EtatReleve({ releve, onRelevee }) {
   );
 }
 
+// Construit le document affiché dans l'iframe sandbox pour un mail reçu au
+// format HTML d'origine (logo, boutons… — ex. les invitations Mailinblack,
+// qui arrivaient jusqu'ici aplaties en texte). `<base target="_blank">` fait
+// ouvrir tout lien dans un nouvel onglet plutôt que dans l'iframe (seul
+// `allow-popups` est accordé au sandbox : aucun script, aucune navigation de
+// la page elle-même) — un clic sur un vrai bouton de mail (ex. « Cliquez
+// ici ! ») fonctionne donc normalement, sans rien risquer de plus. Les
+// images distantes sont bloquées par défaut (comme Zimbra le fait déjà,
+// « Cliquez pour charger ») : un expéditeur malveillant s'en sert parfois
+// pour savoir qu'un mail a été ouvert.
+function construireSrcDocMail(html, autoriserImages) {
+  const csp = autoriserImages
+    ? "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; font-src data:;"
+    : "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:;";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"></head><body>${html}</body></html>`;
+}
+
+function LectureHtml({ html }) {
+  const [imagesAutorisees, setImagesAutorisees] = useState(false);
+  return (
+    <div>
+      {!imagesAutorisees && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 text-xs px-3 py-1.5">
+          <span>🖼️ Images extérieures bloquées par défaut (un expéditeur malveillant peut s'en servir pour savoir que ce mail a été ouvert).</span>
+          <button type="button" onClick={() => setImagesAutorisees(true)} className="shrink-0 font-medium hover:underline">
+            Afficher les images
+          </button>
+        </div>
+      )}
+      <iframe
+        title="Contenu du mail"
+        srcDoc={construireSrcDocMail(html, imagesAutorisees)}
+        sandbox="allow-popups"
+        className="w-full h-[32rem] bg-white rounded-lg border border-slate-200 dark:border-slate-700"
+      />
+    </div>
+  );
+}
+
 function Lecture({ mail, admin, onMaj, onSuivi }) {
   return (
     <div>
@@ -440,7 +479,7 @@ function Lecture({ mail, admin, onMaj, onSuivi }) {
         {mail.desinscription && <p className="text-rose-700 font-medium">🚫 Demande de désinscription : l'adresse a été retirée des campagnes.</p>}
       </div>
       <div className="mt-4 text-sm text-slate-700 dark:text-slate-200 border-t border-slate-100 dark:border-slate-700 pt-4">
-        <TexteFormate texte={mail.corps} className="leading-relaxed" />
+        {mail.html ? <LectureHtml html={mail.html} /> : <TexteFormate texte={mail.corps} className="leading-relaxed" />}
       </div>
       {mail.aRattacher && admin && <Rattacher mail={mail} onMaj={onMaj} />}
       {mail.direction === "recu" && mail.entrepriseId && <Repondre mail={mail} onMaj={onMaj} />}

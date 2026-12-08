@@ -89,6 +89,7 @@ export function rangerMailRecu(mail, { equipeId = null, espaceId = null, mailEqu
     nomExpediteur: mail.nomExpediteur || null,
     objet: mail.objet,
     corps: mail.texte,
+    html: limiterHtml(mail.html),
     date: mail.date,
     lu: false,
     messageId: mail.messageId,
@@ -151,6 +152,7 @@ export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
       ...(mail.cc?.length ? { cc: mail.cc } : {}),
       objet: mail.objet,
       corps: mail.texte,
+      html: limiterHtml(mail.html),
       date: mail.date,
       lu: mail.direction === "envoye",
       messageId: mail.messageId,
@@ -172,6 +174,7 @@ export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
           ...(mail.cc?.length ? { cc: mail.cc } : {}),
           objet: mail.objet,
           corps: mail.texte,
+          html: limiterHtml(mail.html),
           date: mail.date,
           lu: true,
           messageId: mail.messageId,
@@ -184,6 +187,7 @@ export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
           nomExpediteur: mail.nomExpediteur || null,
           objet: mail.objet,
           corps: mail.texte,
+          html: limiterHtml(mail.html),
           date: mail.date,
           lu: true,
           messageId: mail.messageId,
@@ -192,6 +196,17 @@ export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
   fiche.emails.push(entree);
   fiche.emails.sort((a, b) => new Date(b.date) - new Date(a.date));
   return true;
+}
+
+// Garde-fou de taille sur le HTML d'origine d'un mail reçu (voir `html`
+// ci-dessous) : un mail pathologique (boucle de citations, pièce jointe
+// inline en base64 malgré tout…) ne doit jamais faire exploser le fichier de
+// la base (lowdb réécrit tout le document à chaque sauvegarde). Largement
+// au-dessus de ce qu'un vrai mail transactionnel (MailinBlack, etc.) pèse.
+const HTML_MAX = 300_000;
+function limiterHtml(html) {
+  if (!html || typeof html !== "string") return null;
+  return html.length > HTML_MAX ? null : html;
 }
 
 function extrait(texte) {
@@ -330,6 +345,10 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         objet: m.objet,
         extrait: extrait(m.corps),
         corps: m.corps,
+        // HTML d'origine du mail reçu, quand il existe (voir limiterHtml) —
+        // affiché à la place du texte aplati côté CRM (voir Lecture,
+        // BoiteMail.jsx) pour un rendu fidèle (logo, boutons…).
+        html: m.html || null,
         date: m.date,
         lu: m.direction === "envoye" ? true : Boolean(m.lu),
         campagne: Boolean(m.campagneId),

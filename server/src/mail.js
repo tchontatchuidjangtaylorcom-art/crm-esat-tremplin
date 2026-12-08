@@ -502,6 +502,11 @@ export async function relaverBoiteMail(onMessage, mailEquipe) {
           nomExpediteur: parsed.from?.value?.[0]?.name || "",
           objet: parsed.subject || "(sans objet)",
           texte: (parsed.text || "").trim() || "(message sans contenu texte)",
+          // Version HTML d'origine (logo, boutons… — ex. les invitations
+          // Mailinblack), gardée en plus du texte : voir TexteFormate côté
+          // client, affichée en plus riche quand elle existe plutôt que
+          // seulement le texte aplati.
+          html: parsed.html || null,
           date: (parsed.date || new Date()).toISOString(),
           messageId: parsed.messageId || null,
         });
@@ -558,6 +563,7 @@ export async function importerHistoriqueBoiteMail(onMessage, mailEquipe, { depui
           nomExpediteur: parsed.from?.value?.[0]?.name || "",
           objet: parsed.subject || "(sans objet)",
           texte: (parsed.text || "").trim() || "(message sans contenu texte)",
+          html: parsed.html || null,
           date: (parsed.date || new Date()).toISOString(),
           messageId: parsed.messageId || null,
         });
@@ -591,6 +597,7 @@ export async function importerHistoriqueBoiteMail(onMessage, mailEquipe, { depui
             cc: (parsed.cc?.value || []).map((v) => v.address).filter(Boolean),
             objet: parsed.subject || "(sans objet)",
             texte: (parsed.text || "").trim() || "(message sans contenu texte)",
+            html: parsed.html || null,
             date: (parsed.date || new Date()).toISOString(),
             messageId: parsed.messageId || null,
           });
