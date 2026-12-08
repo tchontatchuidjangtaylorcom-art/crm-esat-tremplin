@@ -267,20 +267,43 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     }
     items.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
-    const compteurs = {
-      nonLus: 0,
-      aRattacher: peutVoirARattacher
-        ? nonRattaches().filter((m) => !m.lu && espaceDuMailNonRattache(m) === espace && visibleParU(m)).length
-        : 0,
-      brouillons: 0,
-    };
+    // Un compteur par dossier (et pas seulement les non-lus) : sert à l'agent
+    // à vérifier que ce que montre le CRM correspond bien à ce qu'il attend
+    // (ex. « 30 reçus » annoncé ailleurs). Chaque total reprend exactement le
+    // même filtre que la liste de ce dossier (voir plus haut) : « Reçus » et
+    // « Tout » incluent les mails « à rattacher » visibles par cette personne
+    // (comme la liste), « Envoyés » non (l'historique non reconnu n'y est
+    // jamais ajouté, voir plus haut).
+    let recusFiche = 0,
+      envoyesFiche = 0,
+      nonLusFiche = 0,
+      brouillons = 0;
     for (const e of db.data.entreprises) {
       if (espaceDe(e) !== espace) continue;
       if (!estVisiblePar(e, u)) continue;
-      for (const m of e.emails || []) if (m.direction === "recu" && !m.lu) compteurs.nonLus++;
-      compteurs.brouillons += (e.brouillons || []).length;
+      for (const m of e.emails || []) {
+        if (m.direction === "recu") {
+          recusFiche++;
+          if (!m.lu) nonLusFiche++;
+        } else if (m.direction === "envoye") {
+          envoyesFiche++;
+        }
+      }
+      brouillons += (e.brouillons || []).length;
     }
-    compteurs.nonLus += compteurs.aRattacher;
+    const aRattacherVisibles = peutVoirARattacher
+      ? nonRattaches().filter((m) => espaceDuMailNonRattache(m) === espace && visibleParU(m))
+      : [];
+    const aRattacherNonLus = aRattacherVisibles.filter((m) => !m.lu).length;
+
+    const compteurs = {
+      nonLus: nonLusFiche + aRattacherNonLus,
+      recus: recusFiche + aRattacherVisibles.length,
+      envoyes: envoyesFiche,
+      tous: recusFiche + envoyesFiche + aRattacherVisibles.length,
+      aRattacher: aRattacherVisibles.length,
+      brouillons,
+    };
 
     res.json({
       releve: admin ? { configuree: estImapConfigure(), ...etatReleve } : undefined,

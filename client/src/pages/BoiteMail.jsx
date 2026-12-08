@@ -19,12 +19,12 @@ import { useEspaces } from "../espace.js";
 // inconnu) sont réservés aux administrateurs.
 
 const DOSSIERS = [
-  { cle: "non_lus", label: "Non lus", icone: "🔵" },
-  { cle: "recus", label: "Reçus", icone: "📥" },
-  { cle: "envoyes", label: "Envoyés", icone: "📤" },
-  { cle: "brouillons", label: "Brouillons", icone: "📝" },
-  { cle: "a_rattacher", label: "À rattacher", icone: "❓", admin: true },
-  { cle: "tous", label: "Tout", icone: "🗂" },
+  { cle: "non_lus", label: "Non lus", icone: "🔵", compteur: "nonLus", urgent: true },
+  { cle: "recus", label: "Reçus", icone: "📥", compteur: "recus" },
+  { cle: "envoyes", label: "Envoyés", icone: "📤", compteur: "envoyes" },
+  { cle: "brouillons", label: "Brouillons", icone: "📝", compteur: "brouillons" },
+  { cle: "a_rattacher", label: "À rattacher", icone: "❓", admin: true, compteur: "aRattacher", urgent: true },
+  { cle: "tous", label: "Tout", icone: "🗂", compteur: "tous" },
 ];
 
 const champ =
@@ -44,6 +44,10 @@ export default function BoiteMail() {
   // Brouillon ouvert depuis le dossier « Brouillons » (voir ouvrir ci-dessous) :
   // pré-remplit la fenêtre de composition au lieu d'en ouvrir une vierge.
   const [brouillonEnEdition, setBrouillonEnEdition] = useState(null);
+  // Élargit la fenêtre « Nouveau message » pendant que l'aperçu du gabarit
+  // (large, ~600 px de large chez le destinataire) est ouvert, pour qu'il ne
+  // soit pas coupé dans la colonne étroite habituelle de la modale.
+  const [apercuLarge, setApercuLarge] = useState(false);
   const [erreur, setErreur] = useState(null);
 
   const charger = () =>
@@ -106,14 +110,7 @@ export default function BoiteMail() {
         {/* Dossiers */}
         <nav className="space-y-1">
           {DOSSIERS.filter((d) => !d.admin || peutGererARattacher).map((d) => {
-            const compte =
-              d.cle === "non_lus"
-                ? donnees?.compteurs.nonLus
-                : d.cle === "a_rattacher"
-                  ? donnees?.compteurs.aRattacher
-                  : d.cle === "brouillons"
-                    ? donnees?.compteurs.brouillons
-                    : null;
+            const compte = donnees?.compteurs?.[d.compteur];
             return (
               <button
                 key={d.cle}
@@ -130,7 +127,19 @@ export default function BoiteMail() {
                 <span>
                   {d.icone} {d.label}
                 </span>
-                {compte > 0 && <span className="rounded-full bg-red-500 text-white text-[11px] font-bold px-1.5">{compte}</span>}
+                {compte > 0 && (
+                  <span
+                    className={`rounded-full text-[11px] font-bold px-1.5 ${
+                      d.urgent
+                        ? "bg-red-500 text-white"
+                        : dossier === d.cle
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    {compte}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -234,10 +243,15 @@ export default function BoiteMail() {
             if (e.target === e.currentTarget) {
               setComposer(false);
               setBrouillonEnEdition(null);
+              setApercuLarge(false);
             }
           }}
         >
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5">
+          <div
+            className={`bg-white dark:bg-slate-800 rounded-xl shadow-xl w-full max-h-[90vh] overflow-y-auto p-5 transition-[max-width] ${
+              apercuLarge ? "max-w-3xl" : "max-w-lg"
+            }`}
+          >
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-100">✏️ Nouveau message</h2>
               <button
@@ -245,6 +259,7 @@ export default function BoiteMail() {
                 onClick={() => {
                   setComposer(false);
                   setBrouillonEnEdition(null);
+                  setApercuLarge(false);
                 }}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none"
                 aria-label="Fermer"
@@ -255,9 +270,11 @@ export default function BoiteMail() {
             <NouveauMessage
               commeAgentId={commeAgentId}
               brouillonInitial={brouillonEnEdition}
+              onApercuChange={setApercuLarge}
               onAnnuler={() => {
                 setComposer(false);
                 setBrouillonEnEdition(null);
+                setApercuLarge(false);
               }}
               onEnvoye={() => {
                 setComposer(false);
@@ -506,7 +523,7 @@ function Repondre({ mail, onMaj }) {
 // même en texte simple et reste « À rattacher ». `brouillonInitial` : item
 // du dossier « Brouillons » (voir ouvrir() dans BoiteMail) — rouvre
 // directement le formulaire, déjà lié à sa fiche.
-function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, onBrouillonSupprime }) {
+function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnuler, onEnvoye, onBrouillonSupprime }) {
   const { estOeth, estCee } = useEspaces();
   const formatOfficielDisponible = estOeth || estCee;
   const [entreprises, setEntreprises] = useState(null);
@@ -635,12 +652,23 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
     try {
       const { html } = await api.apercuEmail(fiche.id, { corps, depuis });
       setApercuHtml(html);
+      onApercuChange?.(true);
     } catch (e) {
       setErreur(e.message);
     } finally {
       setApercuEnCours(false);
     }
   }
+
+  function fermerApercu() {
+    setApercuHtml(null);
+    onApercuChange?.(false);
+  }
+
+  // L'aperçu élargit la fenêtre (voir onApercuChange) : la referme si la
+  // fenêtre se ferme par un autre chemin (Annuler, envoi réussi…) pour ne
+  // pas laisser la modale élargie la prochaine fois qu'elle s'ouvre.
+  useEffect(() => () => onApercuChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (chargementFiche) return <p className="text-sm text-slate-400">Chargement du brouillon…</p>;
   if (envoye)
@@ -781,12 +809,16 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
           {apercuHtml && (
             <div className="mt-2 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
               <div className="flex items-center justify-between px-2 py-1 bg-slate-50 dark:bg-slate-900 text-[11px] text-slate-500">
-                <span>Aperçu du rendu final</span>
-                <button type="button" onClick={() => setApercuHtml(null)} className="hover:underline">
+                <span>Aperçu du rendu final (largeur réelle chez le destinataire, ≈ 600 px)</span>
+                <button type="button" onClick={fermerApercu} className="hover:underline">
                   Fermer
                 </button>
               </div>
-              <iframe title="Aperçu du mail" srcDoc={apercuHtml} sandbox="" className="w-full h-80 bg-white" />
+              {/* Largeur calée sur celle d'un e-mail (≈ 600 px, voir emailOfficiel.js) :
+                  défile horizontalement plutôt que d'écraser le gabarit sur un petit écran. */}
+              <div className="bg-slate-100 dark:bg-slate-950 overflow-x-auto p-3">
+                <iframe title="Aperçu du mail" srcDoc={apercuHtml} sandbox="" className="h-[32rem] bg-white mx-auto" style={{ width: "600px" }} />
+              </div>
             </div>
           )}
         </div>
