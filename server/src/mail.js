@@ -514,3 +514,94 @@ export async function relaverBoiteMail(onMessage, mailEquipe) {
     await client.logout().catch(() => {});
   }
 }
+
+// Import ponctuel (déclenché par un admin, voir /api/boite-mail/importer-historique)
+// de l'historique déjà présent dans la boîte — contrairement à relaverBoiteMail
+// ci-dessus, lit TOUS les messages depuis `depuis` (pas seulement les non lus)
+// dans Réception, et en plus dans Envoyés : récupère ainsi les échanges d'avant
+// la mise en place de cette relève, ou répondus directement depuis Outlook/le
+// webmail par un autre agent. Les messages non lus de Réception restent aussi
+// marqués lus, pour que relaverBoiteMail ne les retraite pas à sa prochaine passe.
+export async function importerHistoriqueBoiteMail(onMessage, mailEquipe, { depuis }) {
+  if (!estImapConfigure(mailEquipe)) return { recus: 0, envoyes: 0, dossierEnvoyesTrouve: false };
+  const c = config(mailEquipe);
+  const client = new ImapFlow({
+    host: c.imapHost,
+    port: c.imapPort,
+    secure: true,
+    auth: { user: c.user, pass: c.password },
+    logger: false,
+    connectionTimeout: TIMEOUT_MS,
+    greetingTimeout: TIMEOUT_MS,
+    socketTimeout: 60_000,
+  });
+  client.on("error", (e) => {
+    console.error("[mail] Erreur de connexion IMAP pendant l'import historique (ignorée) :", e.message);
+  });
+
+  await client.connect();
+  let recus = 0;
+  let envoyes = 0;
+  let dossierEnvoyesTrouve = false;
+  try {
+    // Réception : tout depuis `depuis`, lu ou non.
+    const lockReception = await client.getMailboxLock("INBOX");
+    try {
+      const uids = await client.search({ since: depuis }, { uid: true });
+      for (const uid of uids) {
+        const message = await client.fetchOne(uid, { source: true }, { uid: true });
+        if (!message?.source) continue;
+        const parsed = await simpleParser(message.source);
+        const traite = await onMessage({
+          direction: "recu",
+          de: parsed.from?.value?.[0]?.address || "",
+          nomExpediteur: parsed.from?.value?.[0]?.name || "",
+          objet: parsed.subject || "(sans objet)",
+          texte: (parsed.text || "").trim() || "(message sans contenu texte)",
+          date: (parsed.date || new Date()).toISOString(),
+          messageId: parsed.messageId || null,
+        });
+        if (traite) recus++;
+        await client.messageFlagsAdd(uid, ["\\Seen"], { uid: true });
+      }
+    } finally {
+      lockReception.release();
+    }
+
+    // Envoyés : dossier repéré par son usage spécial IMAP (SPECIAL-USE), sinon
+    // par un nom usuel — les hébergeurs (ici OVH/Zimbra) ne l'appellent pas
+    // toujours pareil. Introuvable = import Réception seul, sans faire échouer
+    // le reste (voir dossierEnvoyesTrouve, affiché à l'admin qui a déclenché l'import).
+    const boites = await client.list();
+    const NOMS_ENVOYES = /^(sent|sent items|sent messages|envoy[ée]s?)$/i;
+    const dossierEnvoyes = boites.find((b) => b.specialUse === "\\Sent") || boites.find((b) => NOMS_ENVOYES.test(b.name));
+    if (dossierEnvoyes) {
+      dossierEnvoyesTrouve = true;
+      const lockEnvoyes = await client.getMailboxLock(dossierEnvoyes.path);
+      try {
+        const uids = await client.search({ since: depuis }, { uid: true });
+        for (const uid of uids) {
+          const message = await client.fetchOne(uid, { source: true }, { uid: true });
+          if (!message?.source) continue;
+          const parsed = await simpleParser(message.source);
+          const traite = await onMessage({
+            direction: "envoye",
+            de: parsed.from?.value?.[0]?.address || adresseMailPole(mailEquipe),
+            a: parsed.to?.value?.[0]?.address || "",
+            cc: (parsed.cc?.value || []).map((v) => v.address).filter(Boolean),
+            objet: parsed.subject || "(sans objet)",
+            texte: (parsed.text || "").trim() || "(message sans contenu texte)",
+            date: (parsed.date || new Date()).toISOString(),
+            messageId: parsed.messageId || null,
+          });
+          if (traite) envoyes++;
+        }
+      } finally {
+        lockEnvoyes.release();
+      }
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+  return { recus, envoyes, dossierEnvoyesTrouve };
+}

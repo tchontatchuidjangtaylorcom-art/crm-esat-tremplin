@@ -118,6 +118,50 @@ export function rangerMailRecu(mail, { equipeId = null, espaceId = null, mailEqu
   return null;
 }
 
+// Import ponctuel de l'historique (voir importerHistoriqueBoiteMail dans
+// mail.js, déclenché par POST /api/boite-mail/importer-historique) : contrairement
+// à rangerMailRecu, un expéditeur/destinataire qui ne correspond à aucune fiche
+// connue est ignoré plutôt que gardé « à rattacher » — des mois d'historique
+// non reconnu (spam, notifications, relances d'autres pôles…) noieraient sinon
+// cette file. Retourne true si le mail a bien été rangé sur une fiche.
+export function rangerMailHistorique(mail) {
+  const adresse = mail.direction === "envoye" ? mail.a : mail.de;
+  const fiche = trouverFicheExpediteur(adresse);
+  if (!fiche) return false;
+  fiche.emails = fiche.emails || [];
+  if (mail.messageId && fiche.emails.some((m) => m.messageId === mail.messageId)) return false;
+  const entree =
+    mail.direction === "envoye"
+      ? {
+          id: nanoid(),
+          direction: "envoye",
+          de: mail.de,
+          a: mail.a,
+          ...(mail.cc?.length ? { cc: mail.cc } : {}),
+          objet: mail.objet,
+          corps: mail.texte,
+          date: mail.date,
+          lu: true,
+          messageId: mail.messageId,
+          historique: true,
+        }
+      : {
+          id: nanoid(),
+          direction: "recu",
+          de: mail.de,
+          nomExpediteur: mail.nomExpediteur || null,
+          objet: mail.objet,
+          corps: mail.texte,
+          date: mail.date,
+          lu: true,
+          messageId: mail.messageId,
+          historique: true,
+        };
+  fiche.emails.push(entree);
+  fiche.emails.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return true;
+}
+
 function extrait(texte) {
   return String(texte || "")
     .replace(/\s+/g, " ")

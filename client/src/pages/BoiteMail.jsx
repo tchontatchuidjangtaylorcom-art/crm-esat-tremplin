@@ -221,6 +221,9 @@ export default function BoiteMail() {
 function EtatReleve({ releve, onRelevee }) {
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState(null);
+  const [importEnCours, setImportEnCours] = useState(false);
+  const [importResultat, setImportResultat] = useState(null);
+  const [importErreur, setImportErreur] = useState(null);
   const heure = (d) => (d ? new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "jamais");
   async function relever() {
     setEnCours(true);
@@ -234,6 +237,26 @@ function EtatReleve({ releve, onRelevee }) {
       setEnCours(false);
     }
   }
+  async function importerHistorique() {
+    if (
+      !window.confirm(
+        "Importer les 3 derniers mois (Réception + Envoyés) sur toutes les boîtes configurées ? Seuls les mails liés à une fiche déjà connue seront récupérés — ça peut prendre quelques minutes."
+      )
+    )
+      return;
+    setImportEnCours(true);
+    setImportErreur(null);
+    setImportResultat(null);
+    try {
+      const r = await api.importerHistoriqueBoiteMail();
+      setImportResultat(r);
+      await onRelevee();
+    } catch (e) {
+      setImportErreur(e.message);
+    } finally {
+      setImportEnCours(false);
+    }
+  }
   if (!releve.configuree) {
     return (
       <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-sm px-4 py-3">
@@ -245,25 +268,52 @@ function EtatReleve({ releve, onRelevee }) {
   }
   return (
     <div
-      className={`mb-4 rounded-lg border text-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+      className={`mb-4 rounded-lg border text-sm px-4 py-2.5 ${
         releve.derniereErreur
           ? "border-red-300 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200"
           : "border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200"
       }`}
     >
-      <span>
-        {releve.derniereErreur ? (
-          <>
-            ❌ <strong>La relève de la boîte mail échoue</strong> : {releve.derniereErreur}
-          </>
-        ) : (
-          <>✅ Relève de la boîte mail active (toutes les minutes) — dernière réussie à {heure(releve.derniereReussite)}</>
-        )}
-        {erreur && <span className="block text-xs text-red-700">{erreur}</span>}
-      </span>
-      <button type="button" onClick={relever} disabled={enCours} className="rounded-lg border border-current px-3 py-1 text-xs font-medium disabled:opacity-50">
-        {enCours ? "Relève…" : "↻ Relever maintenant"}
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>
+          {releve.derniereErreur ? (
+            <>
+              ❌ <strong>La relève de la boîte mail échoue</strong> : {releve.derniereErreur}
+            </>
+          ) : (
+            <>✅ Relève de la boîte mail active (toutes les minutes) — dernière réussie à {heure(releve.derniereReussite)}</>
+          )}
+          {erreur && <span className="block text-xs text-red-700">{erreur}</span>}
+        </span>
+        <span className="flex gap-2">
+          <button type="button" onClick={relever} disabled={enCours} className="rounded-lg border border-current px-3 py-1 text-xs font-medium disabled:opacity-50">
+            {enCours ? "Relève…" : "↻ Relever maintenant"}
+          </button>
+          <button
+            type="button"
+            onClick={importerHistorique}
+            disabled={importEnCours}
+            title="Récupère les mails des 3 derniers mois déjà présents dans les boîtes (lus ou répondus par un agent hors du CRM), liés à une fiche déjà connue"
+            className="rounded-lg border border-current px-3 py-1 text-xs font-medium disabled:opacity-50"
+          >
+            {importEnCours ? "Import…" : "📜 Importer l'historique (3 mois)"}
+          </button>
+        </span>
+      </div>
+      {importErreur && <p className="mt-1.5 text-xs text-red-700">{importErreur}</p>}
+      {importResultat && (
+        <p className="mt-1.5 text-xs">
+          {importResultat.boites.map((b) => (
+            <span key={b.nom} className="block">
+              {b.erreur
+                ? `❌ ${b.nom} : ${b.erreur}`
+                : `${b.nom} : ${b.recus} reçu${b.recus > 1 ? "s" : ""}, ${b.envoyes} envoyé${b.envoyes > 1 ? "s" : ""} importé${
+                    b.recus + b.envoyes > 1 ? "s" : ""
+                  }${b.dossierEnvoyesTrouve ? "" : " (dossier Envoyés introuvable sur cette boîte)"}`}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }

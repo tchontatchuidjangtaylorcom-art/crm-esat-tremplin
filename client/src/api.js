@@ -491,6 +491,7 @@ export const api = {
       body: JSON.stringify({ entrepriseId }),
     }).then(handle),
   releverBoiteMail: () => fetch(`${BASE}/boite-mail/relever`, { method: "POST" }).then(handle),
+  importerHistoriqueBoiteMail: () => fetch(`${BASE}/boite-mail/importer-historique`, { method: "POST" }).then(handle),
   supprimerMailARattacher: (mailId) => fetch(`${BASE}/boite-mail/a-rattacher/${mailId}`, { method: "DELETE" }).then(handle),
 
   marquerEmailsLus: (id) => fetch(`${BASE}/entreprises/${id}/emails/lu`, { method: "POST" }).then(handle),

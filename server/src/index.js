@@ -32,6 +32,7 @@ import {
   estEnvoiConfigure,
   estImapConfigure,
   relaverBoiteMail,
+  importerHistoriqueBoiteMail,
   envoyerMail,
   signatureMail,
   adresseMailPole,
@@ -66,7 +67,7 @@ import { enregistrerRoutesStockEquipe } from "./stockEquipe.js";
 import { enregistrerRoutesMonCompte } from "./monCompte.js";
 import { enregistrerRoutesCampagnes, demarrerCampagnes, estDesinscrit, remplirTexte } from "./campagnes.js";
 import { enregistrerRoutesEmailsEnLot } from "./emailsEnLot.js";
-import { enregistrerRoutesBoiteMail, rangerMailRecu, etatReleve } from "./boiteMail.js";
+import { enregistrerRoutesBoiteMail, rangerMailRecu, rangerMailHistorique, etatReleve } from "./boiteMail.js";
 import { enregistrerRoutesAppelsAgents, ajouterAppelsAuxKpi, compterAppelStatut } from "./appelsAgents.js";
 import { servirFrontend } from "./seo.js";
 import compression from "compression";
@@ -4455,21 +4456,19 @@ app.get("/api/presence/equipe", exigerAuth, (req, res) => {
 // saturer la mémoire du conteneur Render.
 let releveEnCours = false;
 
-async function relevePeriodiqueBoiteMail() {
-  if (releveEnCours) return;
-  releveEnCours = true;
-  etatReleve.derniereTentative = new Date().toISOString();
-  // Boîte partagée par défaut, puis une relève séparée pour chaque espace
-  // ayant sa PROPRE boîte IMAP distincte (voir espaces.js, espaceABoitePropre
-  // — ex : domaine CEE dédié), chaque équipe ayant sa PROPRE boîte IMAP
-  // distincte (voir equipes.js, equipeABoitePropre) et chaque compte ayant sa
-  // propre boîte personnelle (voir auth.js, utilisateurABoitePropre — ex. un
-  // manager qui a choisi « boîte personnelle » à l'envoi, voir le champ
-  // `depuis` plus haut) — un espace, une équipe ou un compte qui n'a
-  // configuré qu'une adresse d'expédition personnalisée (façon alias OVH)
-  // reste relevé via la boîte partagée ci-dessus, jamais deux fois la même
-  // boîte. L'échec d'une boîte n'empêche pas de relever les autres.
-  const boites = [
+// Boîte partagée par défaut, puis une boîte séparée pour chaque espace ayant
+// sa PROPRE boîte IMAP distincte (voir espaces.js, espaceABoitePropre — ex :
+// domaine CEE dédié), chaque équipe ayant sa PROPRE boîte IMAP distincte (voir
+// equipes.js, equipeABoitePropre) et chaque compte ayant sa propre boîte
+// personnelle (voir auth.js, utilisateurABoitePropre — ex. un manager qui a
+// choisi « boîte personnelle » à l'envoi, voir le champ `depuis` plus haut) —
+// un espace, une équipe ou un compte qui n'a configuré qu'une adresse
+// d'expédition personnalisée (façon alias OVH) reste relevé via la boîte
+// partagée ci-dessus, jamais deux fois la même boîte. Partagée par la relève
+// périodique ci-dessous et par l'import historique ponctuel (voir
+// /api/boite-mail/importer-historique).
+function listeBoitesMail() {
+  return [
     { equipeId: null, espaceId: null, mailEquipe: undefined, nom: "boîte partagée" },
     ...listeEspaces()
       .filter(espaceABoitePropre)
@@ -4481,6 +4480,13 @@ async function relevePeriodiqueBoiteMail() {
       .filter(utilisateurABoitePropre)
       .map((u) => ({ equipeId: u.equipeId || null, espaceId: null, mailEquipe: u.mail, nom: `boîte perso. ${u.prenom || u.email}` })),
   ];
+}
+
+async function relevePeriodiqueBoiteMail() {
+  if (releveEnCours) return;
+  releveEnCours = true;
+  etatReleve.derniereTentative = new Date().toISOString();
+  const boites = listeBoitesMail();
   const erreurs = [];
   let uneReussite = false;
   for (const boite of boites) {
@@ -4502,6 +4508,38 @@ async function relevePeriodiqueBoiteMail() {
   etatReleve.derniereErreur = erreurs.join(" | ") || null;
   releveEnCours = false;
 }
+
+// Import ponctuel (déclenché à la main par un administrateur, voir Boîte mail)
+// de l'historique des 3 derniers mois sur toutes les boîtes configurées, pas
+// seulement les mails non lus relevés automatiquement — récupère ainsi les
+// échanges d'avant la mise en place de cette relève, ou répondus directement
+// depuis Outlook/le webmail par un agent. Un expéditeur/destinataire qui ne
+// correspond à aucune fiche connue est ignoré (voir rangerMailHistorique).
+app.post("/api/boite-mail/importer-historique", exigerAdmin, async (req, res) => {
+  if (releveEnCours) return res.status(409).json({ error: "Une relève est déjà en cours, réessayez dans une minute." });
+  releveEnCours = true;
+  const depuis = new Date();
+  depuis.setMonth(depuis.getMonth() - 3);
+  const resultats = [];
+  try {
+    for (const boite of listeBoitesMail()) {
+      try {
+        const r = await importerHistoriqueBoiteMail(
+          async (mail) => rangerMailHistorique(mail),
+          boite.mailEquipe,
+          { depuis }
+        );
+        resultats.push({ nom: boite.nom, ...r });
+      } catch (e) {
+        resultats.push({ nom: boite.nom, erreur: [e.message, e.responseText].filter(Boolean).join(" — ") });
+      }
+    }
+    await db.write();
+  } finally {
+    releveEnCours = false;
+  }
+  res.json({ depuis: depuis.toISOString(), boites: resultats });
+});
 
 // Filet de sécurité : une promesse rejetée sans catch quelque part (tâche de
 // fond, enrichissement IA, relève...) est journalisée au lieu de faire
