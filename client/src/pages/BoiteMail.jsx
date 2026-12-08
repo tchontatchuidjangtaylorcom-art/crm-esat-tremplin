@@ -8,6 +8,7 @@ import { formatDateHeure } from "../constants.js";
 import { construireSignature } from "../mailSignature.js";
 import TexteFormate from "../components/TexteFormate.jsx";
 import { SuiviAppelDepuisMail } from "../components/SuiviAppel.jsx";
+import BanniereSupervision from "../components/BanniereSupervision.jsx";
 
 // Boîte mail du CRM (voir server/src/boiteMail.js) : tous les e-mails
 // envoyés et reçus au même endroit — lire, répondre, relier un mail inconnu
@@ -80,6 +81,7 @@ export default function BoiteMail() {
         &larr; Retour au tableau de bord
       </Link>
       <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 mt-3 mb-4">📬 Boîte mail</h1>
+      <BanniereSupervision />
       {erreur && <p className="mb-3 text-sm text-red-600">{erreur}</p>}
       {donnees?.releve && <EtatReleve releve={donnees.releve} onRelevee={charger} />}
 
