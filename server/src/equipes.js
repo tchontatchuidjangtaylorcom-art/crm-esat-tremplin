@@ -102,10 +102,24 @@ export function equipeSansSecrets(equipe) {
 // équipe d'origine reste toujours identifiable). Visible en plus de ce que
 // l'agent voit déjà (ses propres fiches assignées, etc. — voir estVisiblePar
 // dans index.js, qui appelle cette fonction en plus de ses propres règles).
+//
+// `entreprise.equipeId` est posé une fois à la création (equipeDeCreation)
+// et resynchronisé à chaque réassignation (voir /api/entreprises/:id/assigner)
+// — mais une fiche créée avant l'existence des équipes, ou jamais
+// réassignée depuis, peut rester avec equipeId absent alors que l'agent
+// actuellement assigné (assigneA) est bien dans l'équipe du manager. Sans ce
+// repli, son manager ne voyait pas ses fiches (ex. ses mails reçus) alors
+// qu'un agent voit toujours les siennes (assigneA, indépendamment de
+// equipeId). Repli UNIQUEMENT sur l'équipe actuelle de l'agent assigné —
+// jamais plus large : un manager ne voit toujours que sa propre équipe (et
+// celles qu'il supervise explicitement), jamais celle d'un autre.
 export function estVisibleParEquipe(entreprise, utilisateur) {
-  if (!estManager(utilisateur) || !entreprise.equipeId) return false;
-  if (entreprise.equipeId === utilisateur.equipeId) return true;
-  return Boolean(utilisateur.equipesSupervisees?.includes(entreprise.equipeId));
+  if (!estManager(utilisateur)) return false;
+  const agentAssigne = entreprise.assigneA ? db.data.utilisateurs.find((u) => u.id === entreprise.assigneA) : null;
+  const equipeFiche = entreprise.equipeId || agentAssigne?.equipeId || null;
+  if (!equipeFiche) return false;
+  if (equipeFiche === utilisateur.equipeId) return true;
+  return Boolean(utilisateur.equipesSupervisees?.includes(equipeFiche));
 }
 
 // Équipe à poser sur une fiche à sa création : celle de l'agent auquel elle
