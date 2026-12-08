@@ -122,6 +122,35 @@ export function estVisibleParEquipe(entreprise, utilisateur) {
   return Boolean(utilisateur.equipesSupervisees?.includes(equipeFiche));
 }
 
+// Classe, pour le diagnostic « mails reçus manquants » d'un manager (voir
+// POST /api/equipes/:id/diagnostiquer-mails, index.js), ce qu'un mail REÇU
+// sur la boîte propre d'une équipe devient une fois son expéditeur rattaché
+// à une fiche (même logique d'équipe que estVisibleParEquipe ci-dessus) :
+//  - "visible"      : déjà vu par ce manager (fiche de sa propre équipe, ou
+//                      de l'une de celles qu'il supervise en plus).
+//  - "orpheline"     : fiche sans équipe ET sans agent assigné (jamais
+//                      rattachée à personne) — seul cas réparé automatiquement
+//                      par ce diagnostic, qui lui attribue alors cette
+//                      équipe (equipeId), puisqu'aucune autre équipe ne peut
+//                      en être privée.
+//  - "autre_equipe"  : fiche qui appartient légitimement à une autre équipe
+//                      ou à un agent d'une autre équipe — JAMAIS touchée,
+//                      jamais montrée à ce manager (la règle du fondateur :
+//                      un manager ne voit que sa propre équipe).
+//  - "archivee"      : fiche trouvée seulement dans les archives — la Boîte
+//                      mail ne liste les mails d'aucune fiche archivée, pour
+//                      personne (manager ou admin) ; signalé à part, non
+//                      réparé ici (changement plus large, hors de ce
+//                      diagnostic).
+export function classerFicheMailEquipe(fiche, enArchive, equipe) {
+  if (enArchive) return "archivee";
+  const agentAssigne = fiche.assigneA ? db.data.utilisateurs.find((u) => u.id === fiche.assigneA) : null;
+  const equipeFiche = fiche.equipeId || agentAssigne?.equipeId || null;
+  if (equipeFiche === equipe.id) return "visible";
+  if (!equipeFiche) return "orpheline";
+  return "autre_equipe";
+}
+
 // Équipe à poser sur une fiche à sa création : celle de l'agent auquel elle
 // est assignée d'emblée, sinon celle du compte qui la crée (import, recherche
 // ponctuelle). Une ré-attribution ultérieure à un agent d'une autre équipe

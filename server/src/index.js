@@ -112,7 +112,7 @@ import { enregistrerBattement, calculerKpiAgent, calculerKpiEquipe, alertesAbsen
 import { reparerChampsContact, estNumeroTelephone } from "./telephone.js";
 import { territoireDe, territoireValide, nomTerritoire } from "./territoires.js";
 import { installerEspaces, espaceDe, aAccesEspace, espaceCourant, espaceDeRequete, listeEspaces, mailDeEspace, espaceABoitePropre } from "./espaces.js";
-import { installerEquipes, estManager, estVisibleParEquipe, equipeDeCreation, listeEquipes, equipeABoitePropre, mailDeFiche } from "./equipes.js";
+import { installerEquipes, estManager, estVisibleParEquipe, equipeDeCreation, listeEquipes, equipeParId, equipeABoitePropre, mailDeFiche, classerFicheMailEquipe } from "./equipes.js";
 import { verifierProcedureCollective } from "./bodacc.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -4793,6 +4793,62 @@ app.post("/api/boite-mail/backfill-html", exigerAdmin, async (req, res) => {
     releveEnCours = false;
   }
   res.json({ boites: resultats });
+});
+
+// Diagnostic « mails reçus manquants » d'un manager (demande du fondateur,
+// 2026-12-08 : « j'ai un problème ici avec le mail parce que le CRM a bien
+// relevé 30 retours de mail pour Massi, mais Adib ne voit que 12 ») —
+// relit la boîte propre de CETTE équipe (comme l'import historique, 3 mois)
+// et classe chaque mail reçu (voir classerFicheMailEquipe, equipes.js) sans
+// jamais rien ranger de nouveau : seules les fiches « orphelines » (sans
+// équipe ni agent assigné) sont corrigées, en leur attribuant cette équipe —
+// jamais une fiche qui appartient déjà, à tort ou à raison, à une autre
+// équipe ou à l'un de ses agents (listée à part, pour décision manuelle).
+app.post("/api/equipes/:id/diagnostiquer-mails", exigerAdmin, async (req, res) => {
+  const equipe = equipeParId(req.params.id);
+  if (!equipe) return res.status(404).json({ error: "Équipe introuvable." });
+  if (!equipeABoitePropre(equipe)) {
+    return res.status(400).json({ error: "Cette équipe n'a pas sa propre boîte mail — rien à diagnostiquer ici." });
+  }
+  if (releveEnCours) return res.status(409).json({ error: "Une relève est déjà en cours, réessayez dans une minute." });
+  releveEnCours = true;
+  const depuis = new Date();
+  depuis.setMonth(depuis.getMonth() - 3);
+  const compteurs = { visible: 0, orpheline: 0, autre_equipe: 0, archivee: 0, sans_fiche: 0 };
+  const fichesAttribuees = [];
+  const fichesAutreEquipe = [];
+  try {
+    await importerHistoriqueBoiteMail(
+      async (mail) => {
+        if (mail.direction !== "recu") return false;
+        const fiche = trouverFicheExpediteur(mail.de);
+        if (!fiche) {
+          compteurs.sans_fiche++;
+          return false;
+        }
+        const enArchive = !db.data.entreprises.includes(fiche);
+        const categorie = classerFicheMailEquipe(fiche, enArchive, equipe);
+        compteurs[categorie]++;
+        if (categorie === "orpheline") {
+          fiche.equipeId = equipe.id;
+          if (!fichesAttribuees.some((f) => f.id === fiche.id)) fichesAttribuees.push({ id: fiche.id, nom: fiche.nom });
+        } else if (categorie === "autre_equipe") {
+          if (!fichesAutreEquipe.some((f) => f.id === fiche.id)) {
+            fichesAutreEquipe.push({ id: fiche.id, nom: fiche.nom, agent: nomUtilisateur(fiche.assigneA) });
+          }
+        }
+        // Jamais compté par importerHistoriqueBoiteMail elle-même (recus/envoyes) :
+        // ce diagnostic a ses propres compteurs, et ne range jamais de nouveau mail.
+        return false;
+      },
+      equipe.mail,
+      { depuis }
+    );
+    await db.write();
+  } finally {
+    releveEnCours = false;
+  }
+  res.json({ equipeId: equipe.id, equipeNom: equipe.nom, compteurs, fichesAttribuees, fichesAutreEquipe });
 });
 
 // Filet de sécurité : une promesse rejetée sans catch quelque part (tâche de

@@ -700,6 +700,13 @@ export const api = {
       body: JSON.stringify({ mail }),
     }).then(handle),
 
+  // Diagnostic « mails reçus manquants » pour le manager de cette équipe
+  // (voir server/src/index.js, POST /api/equipes/:id/diagnostiquer-mails) :
+  // relit la boîte propre de l'équipe et rattache automatiquement les fiches
+  // orphelines (sans équipe ni agent), sans jamais toucher à une fiche d'une
+  // autre équipe.
+  diagnostiquerMailsEquipe: (id) => fetch(`${BASE}/equipes/${id}/diagnostiquer-mails`, { method: "POST" }).then(handle),
+
   // Boîte mail propre à un espace (OETH/CEE — domaine dédié) : voir
   // server/src/espaces.js. Même esprit que définirMailEquipe ci-dessus ;
   // `mail: null` retire la boîte propre (l'espace retombe sur la boîte

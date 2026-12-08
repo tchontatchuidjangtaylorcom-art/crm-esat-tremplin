@@ -233,6 +233,26 @@ export default function AdminEquipes() {
     }
   }
 
+  // Diagnostic « mails reçus manquants » (voir server/src/index.js, POST
+  // /api/equipes/:id/diagnostiquer-mails) : relit la boîte propre de
+  // l'équipe et rattache les fiches orphelines, sans jamais toucher à une
+  // fiche d'une autre équipe.
+  const [diagnosticEnCours, setDiagnosticEnCours] = useState(null);
+  const [diagnosticResultat, setDiagnosticResultat] = useState(null);
+
+  async function lancerDiagnostic(id) {
+    setDiagnosticEnCours(id);
+    setDiagnosticResultat(null);
+    try {
+      const r = await api.diagnostiquerMailsEquipe(id);
+      setDiagnosticResultat({ equipeId: id, ...r });
+    } catch (e) {
+      setDiagnosticResultat({ equipeId: id, erreur: e.message });
+    } finally {
+      setDiagnosticEnCours(null);
+    }
+  }
+
   const nomEspace = (id) => espaces.find((e) => e.id === id)?.nom || id;
   const nomUtilisateur = (id) => {
     const u = utilisateurs.find((x) => x.id === id);
@@ -590,8 +610,69 @@ export default function AdminEquipes() {
                         >
                           {mailOuvert?.id === eq.id ? "Fermer" : "Boîte mail…"}
                         </button>
+                        {eq.mail?.configuree && (
+                          <button
+                            onClick={() => lancerDiagnostic(eq.id)}
+                            disabled={diagnosticEnCours === eq.id}
+                            className="ml-3 text-xs text-marine-700 dark:text-marine-300 hover:underline disabled:opacity-40"
+                            title="Relit la boîte de l'équipe et rattache les fiches orphelines (sans équipe ni agent) qui expliquent des mails reçus invisibles pour le manager."
+                          >
+                            {diagnosticEnCours === eq.id ? "Diagnostic en cours…" : "🔍 Diagnostiquer les mails reçus"}
+                          </button>
+                        )}
                       </td>
                     </tr>
+                    {diagnosticResultat?.equipeId === eq.id && (
+                      <tr className="bg-slate-50 dark:bg-slate-900">
+                        <td colSpan={6} className="px-4 py-4 text-sm">
+                          {diagnosticResultat.erreur ? (
+                            <p className="text-red-600 dark:text-red-400">{diagnosticResultat.erreur}</p>
+                          ) : (
+                            <>
+                              <p className="text-slate-700 dark:text-slate-200 mb-2">
+                                Sur les 3 derniers mois, boîte « {diagnosticResultat.equipeNom} » :{" "}
+                                <strong className="text-emerald-700 dark:text-emerald-400">
+                                  {diagnosticResultat.compteurs.visible} déjà visibles
+                                </strong>{" "}
+                                par le manager
+                                {diagnosticResultat.compteurs.orpheline > 0 && (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    <strong className="text-emerald-700 dark:text-emerald-400">
+                                      {diagnosticResultat.compteurs.orpheline} rattaché
+                                      {diagnosticResultat.compteurs.orpheline > 1 ? "s" : ""} à cette équipe à l'instant
+                                    </strong>{" "}
+                                    (fiches orphelines, sans équipe ni agent)
+                                  </>
+                                )}
+                                {diagnosticResultat.compteurs.autre_equipe > 0 && (
+                                  <> · {diagnosticResultat.compteurs.autre_equipe} appartiennent à une autre équipe (non touchées)</>
+                                )}
+                                {diagnosticResultat.compteurs.archivee > 0 && (
+                                  <> · {diagnosticResultat.compteurs.archivee} sur une fiche archivée (jamais listée en Boîte mail)</>
+                                )}
+                                {diagnosticResultat.compteurs.sans_fiche > 0 && (
+                                  <> · {diagnosticResultat.compteurs.sans_fiche} sans fiche correspondante</>
+                                )}
+                                .
+                              </p>
+                              {diagnosticResultat.fichesAttribuees?.length > 0 && (
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  Fiches rattachées : {diagnosticResultat.fichesAttribuees.map((f) => f.nom).join(", ")}.
+                                </p>
+                              )}
+                              {diagnosticResultat.fichesAutreEquipe?.length > 0 && (
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                                  Fiches d'une autre équipe (à vérifier à la main si besoin) :{" "}
+                                  {diagnosticResultat.fichesAutreEquipe.map((f) => `${f.nom} (${f.agent || "sans agent"})`).join(", ")}.
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    )}
                     {mailOuvert?.id === eq.id && (
                       <tr className="bg-slate-50 dark:bg-slate-900">
                         <td colSpan={6} className="px-4 py-4">
