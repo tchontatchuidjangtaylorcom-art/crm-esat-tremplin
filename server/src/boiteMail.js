@@ -37,6 +37,14 @@ export const etatReleve = { derniereTentative: null, derniereReussite: null, der
 const PAR_PAGE = 50;
 const norm = (a) => String(a || "").trim().toLowerCase();
 
+// Un mail ouvert reste visible dans « Non lus » 24h après sa lecture (il ne
+// compte plus dans le badge/total, juste gardé sous les yeux un moment pour
+// ne pas le perdre de vue) — voir `dateLu`, posée par POST .../lu.
+const GRACE_NON_LUS_MS = 24 * 60 * 60 * 1000;
+function dansGraceNonLus(m) {
+  return Boolean(m.dateLu) && Date.now() - new Date(m.dateLu).getTime() < GRACE_NON_LUS_MS;
+}
+
 function nonRattaches() {
   db.data.mailsNonRattaches = db.data.mailsNonRattaches || [];
   return db.data.mailsNonRattaches;
@@ -247,7 +255,7 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         for (const m of e.emails || []) {
           if (dossier === "recus" && m.direction !== "recu") continue;
           if (dossier === "envoyes" && m.direction !== "envoye") continue;
-          if (dossier === "non_lus" && !(m.direction === "recu" && !m.lu)) continue;
+          if (dossier === "non_lus" && !(m.direction === "recu" && (!m.lu || dansGraceNonLus(m)))) continue;
           items.push({ ...m, entrepriseId: e.id, entrepriseNom: e.nom, dernierAppel: e.suiviRetour?.appels?.[0]?.date || null });
         }
       }
@@ -255,7 +263,7 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         for (const m of nonRattaches()) {
           if (espaceDuMailNonRattache(m) !== espace) continue;
           if (!visibleParU(m)) continue;
-          if (dossier === "non_lus" && m.lu) continue;
+          if (dossier === "non_lus" && m.lu && !dansGraceNonLus(m)) continue;
           items.push({ ...m, aRattacher: true });
         }
       }
@@ -351,12 +359,18 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     if (!entrepriseId) {
       const m = nonRattaches().find((x) => x.id === mailId);
       if (!peutGererNonRattache(m, req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
-      if (m) m.lu = true;
+      if (m) {
+        m.lu = true;
+        m.dateLu = new Date().toISOString();
+      }
     } else {
       const e = db.data.entreprises.find((x) => x.id === entrepriseId);
       if (!e || !estVisiblePar(e, req.utilisateur)) return res.status(404).json({ error: "Fiche introuvable." });
       const m = (e.emails || []).find((x) => x.id === mailId);
-      if (m) m.lu = true;
+      if (m) {
+        m.lu = true;
+        m.dateLu = new Date().toISOString();
+      }
     }
     await db.write();
     res.json({ ok: true });
