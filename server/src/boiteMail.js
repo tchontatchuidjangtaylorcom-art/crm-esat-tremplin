@@ -209,6 +209,31 @@ function limiterHtml(html) {
   return html.length > HTML_MAX ? null : html;
 }
 
+// Complète un mail déjà connu (par messageId) qui n'avait pas encore de
+// `html` — capté avant l'ajout de ce champ (voir mail.js) — avec celui
+// retrouvé en relisant la boîte (voir POST /api/boite-mail/backfill-html,
+// déclenché à la main par un admin, qui réutilise importerHistoriqueBoiteMail
+// avec CE callback à la place de rangerMailHistorique). Ne range jamais de
+// nouveau mail, et n'écrase jamais un html déjà présent.
+export function completerHtmlMail(mail) {
+  if (!mail.messageId) return false;
+  const html = limiterHtml(mail.html);
+  if (!html) return false;
+  for (const e of db.data.entreprises) {
+    const m = (e.emails || []).find((x) => x.messageId === mail.messageId);
+    if (m && !m.html) {
+      m.html = html;
+      return true;
+    }
+  }
+  const m = nonRattaches().find((x) => x.messageId === mail.messageId);
+  if (m && !m.html) {
+    m.html = html;
+    return true;
+  }
+  return false;
+}
+
 function extrait(texte) {
   return String(texte || "")
     .replace(/\s+/g, " ")

@@ -68,7 +68,7 @@ import { enregistrerRoutesStockEquipe } from "./stockEquipe.js";
 import { enregistrerRoutesMonCompte } from "./monCompte.js";
 import { enregistrerRoutesCampagnes, demarrerCampagnes, estDesinscrit, remplirTexte } from "./campagnes.js";
 import { enregistrerRoutesEmailsEnLot } from "./emailsEnLot.js";
-import { enregistrerRoutesBoiteMail, rangerMailRecu, rangerMailHistorique, etatReleve, trouverFicheExpediteur } from "./boiteMail.js";
+import { enregistrerRoutesBoiteMail, rangerMailRecu, rangerMailHistorique, completerHtmlMail, etatReleve, trouverFicheExpediteur } from "./boiteMail.js";
 import { enregistrerRoutesAppelsAgents, ajouterAppelsAuxKpi, compterAppelStatut } from "./appelsAgents.js";
 import { servirFrontend } from "./seo.js";
 import compression from "compression";
@@ -4764,6 +4764,35 @@ app.post("/api/boite-mail/importer-historique", exigerAdmin, async (req, res) =>
     releveEnCours = false;
   }
   res.json({ depuis: depuis.toISOString(), boites: resultats });
+});
+
+// Complète le HTML d'origine (logo, boutons…) des mails déjà en base captés
+// avant son ajout (voir completerHtmlMail, boiteMail.js) — relit la même
+// fenêtre que l'import historique, mais sans rien ranger de nouveau ni rien
+// écraser : seuls les mails déjà connus (par messageId) et encore sans html
+// sont complétés. Un clic ponctuel après ce déploiement, pas une tâche
+// récurrente (voir /api/boite-mail/importer-historique pour la même logique
+// de parcours des boîtes).
+app.post("/api/boite-mail/backfill-html", exigerAdmin, async (req, res) => {
+  if (releveEnCours) return res.status(409).json({ error: "Une relève est déjà en cours, réessayez dans une minute." });
+  releveEnCours = true;
+  const depuis = new Date();
+  depuis.setMonth(depuis.getMonth() - 3);
+  const resultats = [];
+  try {
+    for (const boite of listeBoitesMail()) {
+      try {
+        const r = await importerHistoriqueBoiteMail(async (mail) => completerHtmlMail(mail), boite.mailEquipe, { depuis });
+        resultats.push({ nom: boite.nom, completes: r.recus + r.envoyes });
+      } catch (e) {
+        resultats.push({ nom: boite.nom, erreur: [e.message, e.responseText].filter(Boolean).join(" — ") });
+      }
+    }
+    await db.write();
+  } finally {
+    releveEnCours = false;
+  }
+  res.json({ boites: resultats });
 });
 
 // Filet de sécurité : une promesse rejetée sans catch quelque part (tâche de

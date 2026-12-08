@@ -497,6 +497,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pourUtilisateurId: pourUtilisateurId || null }),
     }).then(handle),
+  backfillHtmlBoiteMail: () => fetch(`${BASE}/boite-mail/backfill-html`, { method: "POST" }).then(handle),
   supprimerMailARattacher: (mailId) => fetch(`${BASE}/boite-mail/a-rattacher/${mailId}`, { method: "DELETE" }).then(handle),
 
   marquerEmailsLus: (id) => fetch(`${BASE}/entreprises/${id}/emails/lu`, { method: "POST" }).then(handle),

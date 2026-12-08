@@ -304,6 +304,9 @@ function EtatReleve({ releve, onRelevee }) {
   const [importEnCours, setImportEnCours] = useState(false);
   const [importResultat, setImportResultat] = useState(null);
   const [importErreur, setImportErreur] = useState(null);
+  const [backfillEnCours, setBackfillEnCours] = useState(false);
+  const [backfillResultat, setBackfillResultat] = useState(null);
+  const [backfillErreur, setBackfillErreur] = useState(null);
   // Mails sans fiche connue trouvés dans l'historique : par défaut ignorés,
   // sauf si l'admin choisit ici une personne à qui les réserver (elle les
   // retrouve ensuite dans son propre dossier « À rattacher »).
@@ -344,6 +347,26 @@ function EtatReleve({ releve, onRelevee }) {
       setImportErreur(e.message);
     } finally {
       setImportEnCours(false);
+    }
+  }
+  async function completerHtml() {
+    if (
+      !window.confirm(
+        "Relire les 3 derniers mois sur toutes les boîtes configurées pour compléter le rendu HTML (logo, boutons…) des mails déjà connus qui ne l'ont pas encore ? Ça peut prendre quelques minutes, sans rien ranger de nouveau."
+      )
+    )
+      return;
+    setBackfillEnCours(true);
+    setBackfillErreur(null);
+    setBackfillResultat(null);
+    try {
+      const r = await api.backfillHtmlBoiteMail();
+      setBackfillResultat(r);
+      await onRelevee();
+    } catch (e) {
+      setBackfillErreur(e.message);
+    } finally {
+      setBackfillEnCours(false);
     }
   }
   if (!releve.configuree) {
@@ -396,6 +419,15 @@ function EtatReleve({ releve, onRelevee }) {
           >
             {importEnCours ? "Import…" : "📜 Importer l'historique (3 mois)"}
           </button>
+          <button
+            type="button"
+            onClick={completerHtml}
+            disabled={backfillEnCours}
+            title="Complète le rendu HTML (logo, boutons…) des mails déjà connus qui ne l'ont pas encore (captés avant l'ajout de cette fonction) — rien de nouveau n'est rangé"
+            className="rounded-lg border border-current px-3 py-1 text-xs font-medium disabled:opacity-50"
+          >
+            {backfillEnCours ? "Complétion…" : "🖼️ Compléter le rendu HTML"}
+          </button>
         </span>
       </div>
       {importErreur && <p className="mt-1.5 text-xs text-red-700">{importErreur}</p>}
@@ -408,6 +440,16 @@ function EtatReleve({ releve, onRelevee }) {
                 : `${b.nom} : ${b.recus} reçu${b.recus > 1 ? "s" : ""}, ${b.envoyes} envoyé${b.envoyes > 1 ? "s" : ""} importé${
                     b.recus + b.envoyes > 1 ? "s" : ""
                   }${b.dossierEnvoyesTrouve ? "" : " (dossier Envoyés introuvable sur cette boîte)"}`}
+            </span>
+          ))}
+        </p>
+      )}
+      {backfillErreur && <p className="mt-1.5 text-xs text-red-700">{backfillErreur}</p>}
+      {backfillResultat && (
+        <p className="mt-1.5 text-xs">
+          {backfillResultat.boites.map((b) => (
+            <span key={b.nom} className="block">
+              {b.erreur ? `❌ ${b.nom} : ${b.erreur}` : `${b.nom} : ${b.completes} mail${b.completes > 1 ? "s" : ""} complété${b.completes > 1 ? "s" : ""}`}
             </span>
           ))}
         </p>
