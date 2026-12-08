@@ -121,13 +121,37 @@ export function rangerMailRecu(mail, { equipeId = null, espaceId = null, mailEqu
 // Import ponctuel de l'historique (voir importerHistoriqueBoiteMail dans
 // mail.js, déclenché par POST /api/boite-mail/importer-historique) : contrairement
 // à rangerMailRecu, un expéditeur/destinataire qui ne correspond à aucune fiche
-// connue est ignoré plutôt que gardé « à rattacher » — des mois d'historique
-// non reconnu (spam, notifications, relances d'autres pôles…) noieraient sinon
-// cette file. Retourne true si le mail a bien été rangé sur une fiche.
-export function rangerMailHistorique(mail) {
+// connue est ignoré par défaut plutôt que gardé « à rattacher » — des mois
+// d'historique non reconnu (spam, notifications, relances d'autres pôles…)
+// noieraient sinon cette file. Si `pourUtilisateurId` est fourni (personne
+// choisie par l'admin qui déclenche cet import), ces mails non reconnus sont
+// quand même gardés « à rattacher », réservés à cette personne (voir
+// peutVoirARattacher ci-dessous) plutôt que jetés. Retourne true si le mail a
+// été rangé quelque part (fiche ou « à rattacher »).
+export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
   const adresse = mail.direction === "envoye" ? mail.a : mail.de;
   const fiche = trouverFicheExpediteur(adresse);
-  if (!fiche) return false;
+  if (!fiche) {
+    if (!pourUtilisateurId) return false;
+    if (mail.messageId && nonRattaches().some((m) => m.messageId === mail.messageId)) return false;
+    nonRattaches().unshift({
+      id: nanoid(),
+      direction: mail.direction,
+      de: mail.de,
+      nomExpediteur: mail.nomExpediteur || null,
+      a: mail.a || null,
+      ...(mail.cc?.length ? { cc: mail.cc } : {}),
+      objet: mail.objet,
+      corps: mail.texte,
+      date: mail.date,
+      lu: mail.direction === "envoye",
+      messageId: mail.messageId,
+      historique: true,
+      pourUtilisateurId,
+    });
+    if (nonRattaches().length > 2000) nonRattaches().length = 2000;
+    return true;
+  }
   fiche.emails = fiche.emails || [];
   if (mail.messageId && fiche.emails.some((m) => m.messageId === mail.messageId)) return false;
   const entree =
@@ -191,12 +215,19 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     const dossier = String(req.query.dossier || "recus");
     const q = norm(req.query.q);
     const page = Math.max(1, Number(req.query.page) || 1);
+    // « À rattacher » : réservé aux admins, SAUF les mails de l'import
+    // historique explicitement réservés à une personne précise (voir
+    // rangerMailHistorique, pourUtilisateurId) — cette personne voit alors les
+    // siens, exactement comme un admin le ferait pour tous.
+    const visibleParU = (m) => admin || m.pourUtilisateurId === u.id;
+    const peutVoirARattacher = admin || nonRattaches().some((m) => m.pourUtilisateurId === u.id);
 
     let items = [];
     if (dossier === "a_rattacher") {
-      if (!admin) return res.status(403).json({ error: "Réservé aux administrateurs." });
+      if (!peutVoirARattacher) return res.status(403).json({ error: "Réservé aux administrateurs." });
       items = nonRattaches()
         .filter((m) => espaceDuMailNonRattache(m) === espace)
+        .filter(visibleParU)
         .map((m) => ({ ...m, aRattacher: true }));
     } else {
       for (const e of db.data.entreprises) {
@@ -209,9 +240,10 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
           items.push({ ...m, entrepriseId: e.id, entrepriseNom: e.nom, dernierAppel: e.suiviRetour?.appels?.[0]?.date || null });
         }
       }
-      if (admin && (dossier === "recus" || dossier === "non_lus" || dossier === "tous")) {
+      if (peutVoirARattacher && (dossier === "recus" || dossier === "non_lus" || dossier === "tous")) {
         for (const m of nonRattaches()) {
           if (espaceDuMailNonRattache(m) !== espace) continue;
+          if (!visibleParU(m)) continue;
           if (dossier === "non_lus" && m.lu) continue;
           items.push({ ...m, aRattacher: true });
         }
@@ -226,7 +258,9 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
 
     const compteurs = {
       nonLus: 0,
-      aRattacher: admin ? nonRattaches().filter((m) => !m.lu && espaceDuMailNonRattache(m) === espace).length : 0,
+      aRattacher: peutVoirARattacher
+        ? nonRattaches().filter((m) => !m.lu && espaceDuMailNonRattache(m) === espace && visibleParU(m)).length
+        : 0,
     };
     for (const e of db.data.entreprises) {
       if (espaceDe(e) !== espace) continue;
@@ -237,6 +271,7 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
 
     res.json({
       releve: admin ? { configuree: estImapConfigure(), ...etatReleve } : undefined,
+      peutVoirARattacher,
       total: items.length,
       page,
       parPage: PAR_PAGE,
@@ -263,12 +298,17 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     });
   });
 
-  // Marque un mail lu (fiche visible, ou mail à rattacher pour un admin).
+  // Un admin peut tout gérer dans « à rattacher » ; une personne non-admin ne
+  // peut agir que sur les mails qui lui ont été réservés (voir
+  // rangerMailHistorique, pourUtilisateurId).
+  const peutGererNonRattache = (m, utilisateur) => estAdmin(utilisateur) || m?.pourUtilisateurId === utilisateur.id;
+
+  // Marque un mail lu (fiche visible, ou mail à rattacher autorisé).
   app.post("/api/boite-mail/lu", exigerAuth, async (req, res) => {
     const { entrepriseId, mailId } = req.body;
     if (!entrepriseId) {
-      if (!estAdmin(req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
       const m = nonRattaches().find((x) => x.id === mailId);
+      if (!peutGererNonRattache(m, req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
       if (m) m.lu = true;
     } else {
       const e = db.data.entreprises.find((x) => x.id === entrepriseId);
@@ -283,9 +323,10 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
   // Relie un mail « à rattacher » à une fiche : il rejoint le fil de la
   // fiche et l'adresse de l'expéditeur est ajoutée à ses contacts (les
   // prochains mails de cette personne y arriveront directement).
-  app.post("/api/boite-mail/a-rattacher/:id/rattacher", exigerAdmin, async (req, res) => {
+  app.post("/api/boite-mail/a-rattacher/:id/rattacher", exigerAuth, async (req, res) => {
     const i = nonRattaches().findIndex((x) => x.id === req.params.id);
     if (i === -1) return res.status(404).json({ error: "Mail introuvable." });
+    if (!peutGererNonRattache(nonRattaches()[i], req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
     const e = db.data.entreprises.find((x) => x.id === req.body.entrepriseId);
     if (!e) return res.status(404).json({ error: "Fiche introuvable." });
     // Jamais un mail d'un espace rattaché à une fiche d'un autre espace
@@ -305,9 +346,11 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
   });
 
   // Supprime un mail « à rattacher » (publicité, spam, mail hors sujet).
-  app.delete("/api/boite-mail/a-rattacher/:id", exigerAdmin, async (req, res) => {
+  app.delete("/api/boite-mail/a-rattacher/:id", exigerAuth, async (req, res) => {
     const i = nonRattaches().findIndex((x) => x.id === req.params.id);
-    if (i !== -1) nonRattaches().splice(i, 1);
+    if (i === -1) return res.json({ ok: true });
+    if (!peutGererNonRattache(nonRattaches()[i], req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
+    nonRattaches().splice(i, 1);
     await db.write();
     res.json({ ok: true });
   });

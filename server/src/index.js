@@ -4514,9 +4514,15 @@ async function relevePeriodiqueBoiteMail() {
 // seulement les mails non lus relevés automatiquement — récupère ainsi les
 // échanges d'avant la mise en place de cette relève, ou répondus directement
 // depuis Outlook/le webmail par un agent. Un expéditeur/destinataire qui ne
-// correspond à aucune fiche connue est ignoré (voir rangerMailHistorique).
+// correspond à aucune fiche connue est ignoré, sauf si `pourUtilisateurId` est
+// fourni : ces mails-là sont alors gardés « à rattacher », réservés à cette
+// personne (voir rangerMailHistorique, pourUtilisateurId).
 app.post("/api/boite-mail/importer-historique", exigerAdmin, async (req, res) => {
   if (releveEnCours) return res.status(409).json({ error: "Une relève est déjà en cours, réessayez dans une minute." });
+  const pourUtilisateurId = req.body?.pourUtilisateurId || null;
+  if (pourUtilisateurId && !trouverUtilisateurParId(pourUtilisateurId)) {
+    return res.status(400).json({ error: "Personne introuvable." });
+  }
   releveEnCours = true;
   const depuis = new Date();
   depuis.setMonth(depuis.getMonth() - 3);
@@ -4525,7 +4531,7 @@ app.post("/api/boite-mail/importer-historique", exigerAdmin, async (req, res) =>
     for (const boite of listeBoitesMail()) {
       try {
         const r = await importerHistoriqueBoiteMail(
-          async (mail) => rangerMailHistorique(mail),
+          async (mail) => rangerMailHistorique(mail, { pourUtilisateurId }),
           boite.mailEquipe,
           { depuis }
         );

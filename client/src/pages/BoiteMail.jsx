@@ -9,6 +9,7 @@ import { construireSignature } from "../mailSignature.js";
 import TexteFormate from "../components/TexteFormate.jsx";
 import { SuiviAppelDepuisMail } from "../components/SuiviAppel.jsx";
 import BanniereSupervision from "../components/BanniereSupervision.jsx";
+import SelecteurPersonne from "../components/SelecteurPersonne.jsx";
 
 // Boîte mail du CRM (voir server/src/boiteMail.js) : tous les e-mails
 // envoyés et reçus au même endroit — lire, répondre, relier un mail inconnu
@@ -32,9 +33,6 @@ export default function BoiteMail() {
   const admin = estAdmin(utilisateur);
   const { agentSupervise } = useSupervision();
   const commeAgentId = admin ? agentSupervise?.id : null;
-  // En Mode Manager, l'UI doit refléter ce que l'agent consulté voit lui-même
-  // (pas de dossier "à rattacher", pas de bandeau de relève réservé admin).
-  const vueAdmin = admin && !commeAgentId;
   const [dossier, setDossier] = useState("non_lus");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -76,6 +74,11 @@ export default function BoiteMail() {
   }
 
   const nbPages = donnees ? Math.max(1, Math.ceil(donnees.total / donnees.parPage)) : 1;
+  // Renvoyé par le serveur (voir peutVoirARattacher, server/boiteMail.js) : un
+  // admin, ou une personne non-admin qui a des mails de l'import historique
+  // réservés — jamais déduit côté client pour rester fidèle à ce que le
+  // serveur autorise réellement (y compris en Mode Manager).
+  const peutGererARattacher = Boolean(donnees?.peutVoirARattacher);
 
   return (
     <div className="min-h-screen p-4 sm:p-6 lg:pr-2">
@@ -90,7 +93,7 @@ export default function BoiteMail() {
       <div className="grid lg:grid-cols-[13rem_minmax(0,24rem)_minmax(0,1fr)] gap-4">
         {/* Dossiers */}
         <nav className="space-y-1">
-          {DOSSIERS.filter((d) => !d.admin || vueAdmin).map((d) => {
+          {DOSSIERS.filter((d) => !d.admin || peutGererARattacher).map((d) => {
             const compte = d.cle === "non_lus" ? donnees?.compteurs.nonLus : d.cle === "a_rattacher" ? donnees?.compteurs.aRattacher : null;
             return (
               <button
@@ -202,7 +205,7 @@ export default function BoiteMail() {
             <Lecture
               key={selection.id}
               mail={selection}
-              admin={vueAdmin}
+              admin={peutGererARattacher}
               onSuivi={charger}
               onMaj={() => {
                 setSelection(null);
@@ -224,6 +227,14 @@ function EtatReleve({ releve, onRelevee }) {
   const [importEnCours, setImportEnCours] = useState(false);
   const [importResultat, setImportResultat] = useState(null);
   const [importErreur, setImportErreur] = useState(null);
+  // Mails sans fiche connue trouvés dans l'historique : par défaut ignorés,
+  // sauf si l'admin choisit ici une personne à qui les réserver (elle les
+  // retrouve ensuite dans son propre dossier « À rattacher »).
+  const [personnes, setPersonnes] = useState([]);
+  const [pourUtilisateurId, setPourUtilisateurId] = useState("");
+  useEffect(() => {
+    api.listUtilisateurs().then((l) => setPersonnes(l.filter((u) => u.statut === "valide"))).catch(() => {});
+  }, []);
   const heure = (d) => (d ? new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "jamais");
   async function relever() {
     setEnCours(true);
@@ -238,17 +249,18 @@ function EtatReleve({ releve, onRelevee }) {
     }
   }
   async function importerHistorique() {
-    if (
-      !window.confirm(
-        "Importer les 3 derniers mois (Réception + Envoyés) sur toutes les boîtes configurées ? Seuls les mails liés à une fiche déjà connue seront récupérés — ça peut prendre quelques minutes."
-      )
-    )
-      return;
+    const personne = personnes.find((p) => p.id === pourUtilisateurId);
+    const messageConfirmation = personne
+      ? `Importer les 3 derniers mois (Réception + Envoyés) sur toutes les boîtes configurées ? Les mails liés à une fiche déjà connue seront récupérés ; les autres seront réservés à ${
+          personne.prenom || personne.email
+        } (dossier « À rattacher »). Ça peut prendre quelques minutes.`
+      : "Importer les 3 derniers mois (Réception + Envoyés) sur toutes les boîtes configurées ? Seuls les mails liés à une fiche déjà connue seront récupérés — ça peut prendre quelques minutes.";
+    if (!window.confirm(messageConfirmation)) return;
     setImportEnCours(true);
     setImportErreur(null);
     setImportResultat(null);
     try {
-      const r = await api.importerHistoriqueBoiteMail();
+      const r = await api.importerHistoriqueBoiteMail(pourUtilisateurId || null);
       setImportResultat(r);
       await onRelevee();
     } catch (e) {
@@ -285,10 +297,19 @@ function EtatReleve({ releve, onRelevee }) {
           )}
           {erreur && <span className="block text-xs text-red-700">{erreur}</span>}
         </span>
-        <span className="flex gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={relever} disabled={enCours} className="rounded-lg border border-current px-3 py-1 text-xs font-medium disabled:opacity-50">
             {enCours ? "Relève…" : "↻ Relever maintenant"}
           </button>
+          <SelecteurPersonne
+            personnes={personnes}
+            valeur={pourUtilisateurId}
+            onChange={setPourUtilisateurId}
+            optionsSpeciales={[{ valeur: "", label: "Non reconnus : ignorés" }]}
+            placeholder="Non reconnus : ignorés"
+            titre="Les mails de l'historique sans fiche connue sont ignorés par défaut — choisissez une personne pour les lui réserver plutôt (dossier « À rattacher »)"
+            className="px-2.5 py-1 text-xs max-w-[200px]"
+          />
           <button
             type="button"
             onClick={importerHistorique}
