@@ -469,8 +469,15 @@ export const api = {
 
   getEmailsNonLus: () => fetch(`${BASE}/emails/non-lus`).then(handle),
   // Boîte mail du CRM (voir server/src/boiteMail.js).
-  listBoiteMail: ({ dossier, q, page }) =>
-    fetch(`${BASE}/boite-mail?${new URLSearchParams({ dossier, q: q || "", page: String(page || 1) })}`).then(handle),
+  listBoiteMail: ({ dossier, q, page, commeAgentId }) =>
+    fetch(
+      `${BASE}/boite-mail?${new URLSearchParams({
+        dossier,
+        q: q || "",
+        page: String(page || 1),
+        ...(commeAgentId ? { commeAgentId } : {}),
+      })}`
+    ).then(handle),
   marquerMailLu: (entrepriseId, mailId) =>
     fetch(`${BASE}/boite-mail/lu`, {
       method: "POST",

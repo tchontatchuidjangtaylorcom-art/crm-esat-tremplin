@@ -134,7 +134,14 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
 
   // Liste : dossier = tous | recus | envoyes | non_lus | a_rattacher.
   app.get("/api/boite-mail", exigerAuth, (req, res) => {
-    const u = req.utilisateur;
+    // Mode Manager (voir SupervisionContext côté client) : un admin qui
+    // consulte "comme si" il était un agent donné doit voir exactement sa
+    // boîte mail à lui (dossier à rattacher et bandeau de relève compris),
+    // pas la vue globale admin — sinon impossible de reproduire ce qu'un
+    // agent/manager voit réellement sans ses identifiants.
+    const reelAdmin = estAdmin(req.utilisateur);
+    const cible = reelAdmin && req.query.commeAgentId ? db.data.utilisateurs.find((x) => x.id === req.query.commeAgentId) : null;
+    const u = cible || req.utilisateur;
     const admin = estAdmin(u);
     const espace = espaceDeRequete(req);
     const dossier = String(req.query.dossier || "recus");

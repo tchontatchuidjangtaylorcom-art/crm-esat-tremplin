@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
+import { useSupervision } from "../SupervisionContext.jsx";
 import { estAdmin } from "../roles.js";
 import { formatDateHeure } from "../constants.js";
 import { construireSignature } from "../mailSignature.js";
@@ -28,6 +29,11 @@ const champ =
 export default function BoiteMail() {
   const { utilisateur } = useAuth();
   const admin = estAdmin(utilisateur);
+  const { agentSupervise } = useSupervision();
+  const commeAgentId = admin ? agentSupervise?.id : null;
+  // En Mode Manager, l'UI doit refléter ce que l'agent consulté voit lui-même
+  // (pas de dossier "à rattacher", pas de bandeau de relève réservé admin).
+  const vueAdmin = admin && !commeAgentId;
   const [dossier, setDossier] = useState("non_lus");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -37,7 +43,7 @@ export default function BoiteMail() {
 
   const charger = () =>
     api
-      .listBoiteMail({ dossier, q, page })
+      .listBoiteMail({ dossier, q, page, commeAgentId })
       .then((d) => {
         setDonnees(d);
         setErreur(null);
@@ -48,14 +54,14 @@ export default function BoiteMail() {
     const t = setTimeout(charger, q ? 300 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dossier, q, page]);
+  }, [dossier, q, page, commeAgentId]);
 
   // Nouveaux mails : rafraîchi toutes les 60 s.
   useEffect(() => {
     const t = setInterval(charger, 60000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dossier, q, page]);
+  }, [dossier, q, page, commeAgentId]);
 
   async function ouvrir(m) {
     setSelection(m);
@@ -80,7 +86,7 @@ export default function BoiteMail() {
       <div className="grid lg:grid-cols-[13rem_minmax(0,24rem)_minmax(0,1fr)] gap-4">
         {/* Dossiers */}
         <nav className="space-y-1">
-          {DOSSIERS.filter((d) => !d.admin || admin).map((d) => {
+          {DOSSIERS.filter((d) => !d.admin || vueAdmin).map((d) => {
             const compte = d.cle === "non_lus" ? donnees?.compteurs.nonLus : d.cle === "a_rattacher" ? donnees?.compteurs.aRattacher : null;
             return (
               <button
@@ -170,7 +176,7 @@ export default function BoiteMail() {
             <Lecture
               key={selection.id}
               mail={selection}
-              admin={admin}
+              admin={vueAdmin}
               onSuivi={charger}
               onMaj={() => {
                 setSelection(null);
