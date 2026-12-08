@@ -210,7 +210,48 @@ export default function BoiteMail() {
 
         {/* Lecture */}
         <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 max-h-[calc(100vh-11rem)] overflow-y-auto">
-          {composer ? (
+          {!selection ? (
+            <p className="text-sm text-slate-400">Choisissez un e-mail à gauche, ou « ✏️ Nouveau » pour écrire à un client.</p>
+          ) : (
+            <Lecture
+              key={selection.id}
+              mail={selection}
+              admin={peutGererARattacher}
+              onSuivi={charger}
+              onMaj={() => {
+                setSelection(null);
+                charger();
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      {composer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setComposer(false);
+              setBrouillonEnEdition(null);
+            }
+          }}
+        >
+          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-100">✏️ Nouveau message</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setComposer(false);
+                  setBrouillonEnEdition(null);
+                }}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none"
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
             <NouveauMessage
               commeAgentId={commeAgentId}
               brouillonInitial={brouillonEnEdition}
@@ -231,22 +272,9 @@ export default function BoiteMail() {
                 charger();
               }}
             />
-          ) : !selection ? (
-            <p className="text-sm text-slate-400">Choisissez un e-mail à gauche, ou « ✏️ Nouveau » pour écrire à un client.</p>
-          ) : (
-            <Lecture
-              key={selection.id}
-              mail={selection}
-              admin={peutGererARattacher}
-              onSuivi={charger}
-              onMaj={() => {
-                setSelection(null);
-                charger();
-              }}
-            />
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -465,18 +493,24 @@ function Repondre({ mail, onMaj }) {
   );
 }
 
-// Écrire à un client sans partir d'un mail reçu : on cherche sa fiche (nom,
-// SIRET, ville ou adresse déjà connue), puis une fenêtre de composition
-// complète — Cc, pièces jointes, mise en page officielle (même gabarit que
-// sur la fiche, voir server/src/emailOfficiel.js) avec aperçu, et brouillon
-// — reprend exactement là où MessagerieMail.jsx s'arrête côté fiche, pour ne
-// plus obliger à ouvrir la fiche pour écrire. `brouillonInitial` : item du
-// dossier « Brouillons » (voir ouvrir() dans BoiteMail) — rouvre directement
-// le formulaire plutôt que la recherche.
+// Écrire à un client sans partir d'un mail reçu : une fenêtre de composition
+// complète dès l'ouverture — À, Cc, Objet, Message, pièces jointes, mise en
+// page officielle (même gabarit que sur la fiche, voir
+// server/src/emailOfficiel.js) avec aperçu, et brouillon — reprend
+// exactement là où MessagerieMail.jsx s'arrête côté fiche, pour ne plus
+// obliger à ouvrir la fiche pour écrire. L'adresse tapée en « À » est reliée
+// à une fiche automatiquement si elle correspond à un contact déjà connu
+// (sinon un petit lien permet de chercher le client par nom) — la mise en
+// page officielle, l'aperçu et les brouillons ont besoin de cette fiche pour
+// fonctionner (voir ficheLiee ci-dessous) ; sans elle, le mail part quand
+// même en texte simple et reste « À rattacher ». `brouillonInitial` : item
+// du dossier « Brouillons » (voir ouvrir() dans BoiteMail) — rouvre
+// directement le formulaire, déjà lié à sa fiche.
 function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, onBrouillonSupprime }) {
   const { estOeth, estCee } = useEspaces();
   const formatOfficielDisponible = estOeth || estCee;
   const [entreprises, setEntreprises] = useState(null);
+  const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [recherche, setRecherche] = useState("");
   const [fiche, setFiche] = useState(null);
   const [chargementFiche, setChargementFiche] = useState(Boolean(brouillonInitial));
@@ -517,10 +551,29 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commeAgentId]);
 
-  // Nouveau message (pas une reprise de brouillon) : pré-remplit adresse + signature.
+  // Liaison automatique : dès que l'adresse tapée correspond à un contact
+  // déjà connu (principal ou secondaire), la fiche est reliée sans action
+  // de l'agent — la mise en page officielle/l'aperçu/le brouillon
+  // s'activent alors tout seuls. Jamais si une fiche a déjà été reliée
+  // manuellement ou par reprise de brouillon (on ne la retire pas au fil de
+  // la frappe), et jamais tant que le texte reste vide (adresse pas encore finie).
+  useEffect(() => {
+    if (fiche || brouillonInitial || !entreprises) return;
+    const a = destinataire.trim().toLowerCase();
+    if (!a) return;
+    const trouvee = entreprises.find(
+      (e) => e.contact?.email?.toLowerCase() === a || (e.contact?.emailsAlternatifs || []).some((alt) => alt.email?.toLowerCase() === a)
+    );
+    if (trouvee) setFiche(trouvee);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destinataire, entreprises]);
+
+  // Nouveau message (pas une reprise de brouillon) : une fois relié à une
+  // fiche, complète l'adresse si elle n'était pas déjà tapée, et pré-remplit
+  // la signature.
   useEffect(() => {
     if (!fiche || brouillonInitial || corps) return;
-    setDestinataire(fiche.contact?.email || "");
+    if (!destinataire.trim()) setDestinataire(fiche.contact?.email || "");
     api
       .getStatutMail()
       .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s })}`))
@@ -590,63 +643,90 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
   }
 
   if (chargementFiche) return <p className="text-sm text-slate-400">Chargement du brouillon…</p>;
-  if (envoye) return <p className="text-sm text-emerald-700">✓ Message envoyé (visible dans « Envoyés » et sur la fiche).</p>;
-
-  if (!fiche) {
+  if (envoye)
     return (
-      <div className="space-y-2">
-        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">✏️ Nouveau message : à quel client écrire ?</p>
-        <input
-          autoFocus
-          value={recherche}
-          onChange={(e) => setRecherche(e.target.value)}
-          placeholder="Nom de l'entreprise, SIRET, ville ou adresse e-mail…"
-          className={champ}
-        />
-        <ul className="space-y-1">
-          {resultats.map((e) => (
-            <li key={e.id}>
-              <button
-                type="button"
-                onClick={() => setFiche(e)}
-                className="w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700/50"
-              >
-                <span className="font-medium text-slate-800 dark:text-slate-100">{e.nom}</span>{" "}
-                <span className="text-xs text-slate-400">
-                  {[e.contact?.email, e.codePostal, e.ville].filter(Boolean).join(" · ")}
-                </span>
-              </button>
-            </li>
-          ))}
-          {entreprises && recherche.trim() && !resultats.length && (
-            <li className="text-xs text-slate-400">Aucune fiche trouvée.</li>
-          )}
-        </ul>
-        {erreur && <p className="text-xs text-red-600">{erreur}</p>}
-        <button type="button" onClick={onAnnuler} className="text-sm text-slate-500 hover:underline">
-          Annuler
-        </button>
-      </div>
+      <p className="text-sm text-emerald-700">
+        {fiche
+          ? "✓ Message envoyé (visible dans « Envoyés » et sur la fiche)."
+          : "✓ Message envoyé — aucune fiche connue pour cette adresse : retrouvez-le dans « À rattacher »."}
+      </p>
     );
-  }
 
   return (
     <div className="space-y-2">
-      <p className="text-sm text-slate-700 dark:text-slate-200">
-        À : <strong>{fiche.nom}</strong>{" "}
-        {!brouillonInitial && (
-          <button type="button" onClick={() => setFiche(null)} className="text-xs text-marine-700 dark:text-marine-300 hover:underline">
-            (changer)
-          </button>
-        )}
-      </p>
       <input
         type="email"
+        autoFocus={!brouillonInitial}
         value={destinataire}
-        onChange={(e) => setDestinataire(e.target.value)}
-        placeholder="Adresse e-mail du destinataire"
+        onChange={(e) => {
+          setDestinataire(e.target.value);
+          if (fiche && !brouillonInitial) setFiche(null);
+        }}
+        placeholder="À (adresse e-mail du destinataire)"
         className={champ}
       />
+      {fiche ? (
+        <p className="text-xs text-emerald-700 dark:text-emerald-400">
+          ✓ Lié à la fiche <strong>{fiche.nom}</strong>
+          {!brouillonInitial && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setFiche(null);
+                  setDestinataire("");
+                }}
+                className="text-marine-700 dark:text-marine-300 hover:underline"
+              >
+                (changer)
+              </button>
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="text-xs text-slate-400">
+          Aucune fiche liée à cette adresse pour l'instant : le message partira quand même, en texte simple, et restera dans «
+          À rattacher ».{" "}
+          <button type="button" onClick={() => setRechercheOuverte((v) => !v)} className="text-marine-700 dark:text-marine-300 hover:underline">
+            {rechercheOuverte ? "Fermer la recherche" : "🔍 Chercher le client par nom"}
+          </button>
+        </p>
+      )}
+      {!fiche && rechercheOuverte && (
+        <div className="space-y-1 rounded-lg border border-slate-200 dark:border-slate-700 p-2">
+          <input
+            autoFocus
+            value={recherche}
+            onChange={(e) => setRecherche(e.target.value)}
+            placeholder="Nom de l'entreprise, SIRET, ville ou adresse e-mail…"
+            className={champ}
+          />
+          <ul className="space-y-1">
+            {resultats.map((e) => (
+              <li key={e.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiche(e);
+                    if (!destinataire.trim()) setDestinataire(e.contact?.email || "");
+                    setRechercheOuverte(false);
+                  }}
+                  className="w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700/50"
+                >
+                  <span className="font-medium text-slate-800 dark:text-slate-100">{e.nom}</span>{" "}
+                  <span className="text-xs text-slate-400">
+                    {[e.contact?.email, e.codePostal, e.ville].filter(Boolean).join(" · ")}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {entreprises && recherche.trim() && !resultats.length && (
+              <li className="text-xs text-slate-400">Aucune fiche trouvée.</li>
+            )}
+          </ul>
+        </div>
+      )}
       <input
         value={cc}
         onChange={(e) => setCc(e.target.value)}
@@ -676,19 +756,19 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
         {brouillonId && <p className="mt-1">Les pièces jointes ne sont pas conservées dans le brouillon — à rajouter avant l'envoi.</p>}
       </div>
 
-      {estOeth && (
+      {estOeth && fiche && (
         <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           <input type="checkbox" checked={joindrePdf} onChange={(e) => setJoindrePdf(e.target.checked)} />
           Joindre la synthèse OETH en PDF (effectif, déficit, contribution estimée) — facultatif
         </label>
       )}
-      {formatOfficielDisponible && (
+      {formatOfficielDisponible && fiche && (
         <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           <input type="checkbox" checked={formatOfficiel} onChange={(e) => setFormatOfficiel(e.target.checked)} />
           Belle mise en forme (logo, boutons, pied de page)
         </label>
       )}
-      {formatOfficielDisponible && formatOfficiel && (
+      {formatOfficielDisponible && fiche && formatOfficiel && (
         <div>
           <button
             type="button"
@@ -722,17 +802,27 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
             setEnCours(true);
             setErreur(null);
             try {
-              await api.envoyerEmail(fiche.id, {
-                objet,
-                corps,
-                destinataire: destinataire.trim(),
-                cc: ccTableau(),
-                formatOfficiel: formatOfficiel && formatOfficielDisponible,
-                joindrePdf,
-                depuis,
-                brouillonId,
-                piecesJointes: fichiers,
-              });
+              if (fiche) {
+                await api.envoyerEmail(fiche.id, {
+                  objet,
+                  corps,
+                  destinataire: destinataire.trim(),
+                  cc: ccTableau(),
+                  formatOfficiel: formatOfficiel && formatOfficielDisponible,
+                  joindrePdf,
+                  depuis,
+                  brouillonId,
+                  piecesJointes: fichiers,
+                });
+              } else {
+                await api.envoyerMailDepuisBoite({
+                  objet,
+                  corps,
+                  destinataire: destinataire.trim(),
+                  cc: ccTableau(),
+                  piecesJointes: fichiers,
+                });
+              }
               setEnvoye(true);
               setTimeout(onEnvoye, 1500);
             } catch (e) {
@@ -745,14 +835,23 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, o
         >
           {enCours ? "Envoi…" : "Envoyer"}
         </button>
-        <button
-          type="button"
-          onClick={enregistrerEnBrouillon}
-          disabled={brouillonEnCours || (!objet.trim() && !corps.trim() && !destinataire.trim())}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-medium px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 disabled:opacity-40"
-        >
-          {brouillonEnCours ? "Enregistrement…" : "💾 Enregistrer en brouillon"}
-        </button>
+        {fiche ? (
+          <button
+            type="button"
+            onClick={enregistrerEnBrouillon}
+            disabled={brouillonEnCours || (!objet.trim() && !corps.trim() && !destinataire.trim())}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-medium px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 disabled:opacity-40"
+          >
+            {brouillonEnCours ? "Enregistrement…" : "💾 Enregistrer en brouillon"}
+          </button>
+        ) : (
+          <span
+            className="text-xs text-slate-400 self-center"
+            title="Liez d'abord ce message à une fiche (adresse déjà connue, ou recherche par nom) pour pouvoir l'enregistrer en brouillon"
+          >
+            💾 Brouillon : liez une fiche d'abord
+          </span>
+        )}
         {brouillonId && (
           <button type="button" onClick={supprimerBrouillonCourant} className="text-sm text-rose-600 hover:underline">
             🗑 Supprimer le brouillon

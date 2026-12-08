@@ -68,7 +68,7 @@ import { enregistrerRoutesStockEquipe } from "./stockEquipe.js";
 import { enregistrerRoutesMonCompte } from "./monCompte.js";
 import { enregistrerRoutesCampagnes, demarrerCampagnes, estDesinscrit, remplirTexte } from "./campagnes.js";
 import { enregistrerRoutesEmailsEnLot } from "./emailsEnLot.js";
-import { enregistrerRoutesBoiteMail, rangerMailRecu, rangerMailHistorique, etatReleve } from "./boiteMail.js";
+import { enregistrerRoutesBoiteMail, rangerMailRecu, rangerMailHistorique, etatReleve, trouverFicheExpediteur } from "./boiteMail.js";
 import { enregistrerRoutesAppelsAgents, ajouterAppelsAuxKpi, compterAppelStatut } from "./appelsAgents.js";
 import { servirFrontend } from "./seo.js";
 import compression from "compression";
@@ -3807,6 +3807,22 @@ function avecPiecesJointesMail(req, res, next) {
   });
 }
 
+// Décodage de champs communs aux deux routes d'envoi ci-dessous — un corps
+// JSON classique les a déjà au bon type, un multipart/form-data (pièces
+// jointes) les livre en texte brut.
+const EMAIL_VALIDE_MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const aBooleenMail = (v) => v === true || v === "true" || v === "1" || v === "on";
+const tableauCcMail = (v) => {
+  if (Array.isArray(v)) return v;
+  if (typeof v !== "string" || !v.trim()) return [];
+  try {
+    const parse = JSON.parse(v);
+    return Array.isArray(parse) ? parse : [v];
+  } catch {
+    return v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
+  }
+};
+
 // Bandeau du pôle (voir emailOfficiel.js) : utilisé à l'envoi réel ET pour
 // l'aperçu (voir .../emails/apercu ci-dessous) — jamais deux implémentations
 // à garder synchronisées. `rendezVous`/`dossier` : liens réels de la fiche
@@ -3841,8 +3857,12 @@ function construireMiseEnPageOfficielle({ entreprise, corps, espaceEntreprise, m
 // corps JSON classique (MessagerieMail.jsx, fiche déjà ouverte) ou un
 // multipart/form-data avec pièces jointes (« Nouveau message » dans la
 // Boîte mail) — dans ce second cas les champs arrivent en texte brut
-// (booléens/tableaux à re-décoder, voir aBooleen/tableauCc ci-dessous).
-app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAutorisee, avecPiecesJointesMail, async (req, res) => {
+// (booléens/tableaux à re-décoder, voir aBooleenMail/tableauCcMail
+// ci-dessus). Extrait en fonction nommée : POST .../envoyer ci-dessous
+// l'appelle directement une fois `req.entreprise` déjà fixé (fiche connue),
+// et POST /api/boite-mail/envoyer (sans fiche choisie à l'avance) la
+// réutilise telle quelle dès qu'il en a trouvé une pour l'adresse tapée.
+async function traiterEnvoiMail(req, res) {
   const entreprise = req.entreprise;
   // La synthèse PDF de contribution n'a de sens que dans l'espace OETH. La
   // mise en page officielle existe aussi pour CEE (voir emailOfficiel.js,
@@ -3853,17 +3873,6 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
   const ESPACES_AVEC_FORMAT_OFFICIEL = new Set(["oeth", "cee"]);
 
   const corpsRequete = req.body || {};
-  const aBooleen = (v) => v === true || v === "true" || v === "1" || v === "on";
-  const tableauCc = (v) => {
-    if (Array.isArray(v)) return v;
-    if (typeof v !== "string" || !v.trim()) return [];
-    try {
-      const parse = JSON.parse(v);
-      return Array.isArray(parse) ? parse : [v];
-    } catch {
-      return v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
-    }
-  };
   // Synthèse PDF : optionnelle, jointe seulement si l'agent coche la case.
   const {
     objet,
@@ -3878,10 +3887,10 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
     // l'adresse qui a envoyé le dernier message, pas un réglage à part).
     depuis = "generale",
   } = corpsRequete;
-  const joindrePdfDemande = aBooleen(corpsRequete.joindrePdf);
-  const formatOfficielDemande = aBooleen(corpsRequete.formatOfficiel);
-  const testVersMoi = aBooleen(corpsRequete.testVersMoi);
-  const cc = tableauCc(corpsRequete.cc);
+  const joindrePdfDemande = aBooleenMail(corpsRequete.joindrePdf);
+  const formatOfficielDemande = aBooleenMail(corpsRequete.formatOfficiel);
+  const testVersMoi = aBooleenMail(corpsRequete.testVersMoi);
+  const cc = tableauCcMail(corpsRequete.cc);
   const joindrePdf = joindrePdfDemande && espaceEntreprise === "oeth";
   const formatOfficiel = formatOfficielDemande && ESPACES_AVEC_FORMAT_OFFICIEL.has(espaceEntreprise);
   if (!objet?.trim() || !corps?.trim()) {
@@ -4072,6 +4081,90 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
 
   await db.write();
   res.json(enrichir(entreprise));
+}
+
+app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAutorisee, avecPiecesJointesMail, traiterEnvoiMail);
+
+// Envoi depuis la Boîte mail quand l'agent tape directement une adresse
+// sans être passé par la recherche de fiche (voir NouveauMessage côté
+// client) : si elle correspond déjà à une fiche visible par l'agent
+// (voir trouverFicheExpediteur), même traitement complet que ci-dessus
+// (gabarit, PDF, historique…). Sinon le mail part quand même, en texte brut
+// (le gabarit et la synthèse PDF ont besoin d'une fiche réelle), et reste
+// dans « À rattacher » — réservé à l'agent qui vient de l'envoyer (voir
+// peutGererNonRattache, boiteMail.js) pour le relier à une fiche plus tard.
+app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (req, res) => {
+  const destinataire = String((req.body || {}).destinataire || "").trim();
+  if (!EMAIL_VALIDE_MAIL.test(destinataire)) {
+    return res.status(400).json({ error: "Adresse du destinataire invalide." });
+  }
+  const fiche = trouverFicheExpediteur(destinataire);
+  if (fiche && db.data.entreprises.includes(fiche)) {
+    if (!estVisiblePar(fiche, req.utilisateur)) {
+      return res.status(403).json({ error: "Ce dossier est assigné à un autre agent." });
+    }
+    req.entreprise = fiche;
+    return traiterEnvoiMail(req, res);
+  }
+
+  // Aucune fiche ne correspond : envoi simple, sans gabarit ni synthèse PDF.
+  const corpsRequete = req.body || {};
+  const objet = corpsRequete.objet;
+  const corps = corpsRequete.corps;
+  if (!objet?.trim() || !corps?.trim()) {
+    return res.status(400).json({ error: "Objet et corps du mail requis." });
+  }
+  if (estDesinscrit(destinataire)) {
+    return res.status(400).json({ error: `${destinataire} s'est désinscrit de nos e-mails : contactez-le par téléphone.` });
+  }
+  const cc = [];
+  for (const brute of tableauCcMail(corpsRequete.cc)) {
+    const adresse = String(brute || "").trim();
+    if (!adresse) continue;
+    if (!EMAIL_VALIDE_MAIL.test(adresse)) return res.status(400).json({ error: `Adresse en copie invalide : ${adresse}` });
+    if (!cc.some((a) => a.toLowerCase() === adresse.toLowerCase()) && adresse.toLowerCase() !== destinataire.toLowerCase()) cc.push(adresse);
+  }
+  if (cc.length > 5) return res.status(400).json({ error: "5 adresses en copie au maximum." });
+
+  const piecesJointesEnvoi = (req.files || []).map((f) => ({ filename: f.originalname, content: f.buffer, contentType: f.mimetype }));
+  const piecesJointes = (req.files || []).map((f) => ({ nom: f.originalname, taille: f.size }));
+  const espace = espaceDeRequete(req);
+  const mailEnvoi = mailDeEspace(espace);
+  const nomExpediteur = espace === "oeth" ? "Pôle OETH / AGEFIPH" : espace === "cee" ? "Eco Smart France" : "CRM";
+
+  try {
+    await envoyerMail({
+      to: destinataire,
+      cc,
+      subject: objet,
+      text: corps,
+      fromName: nomExpediteur,
+      attachments: piecesJointesEnvoi,
+      listeDiffusion: true,
+      mailEquipe: mailEnvoi,
+    });
+  } catch (e) {
+    const statutHttp = e.code === "MAIL_NON_CONFIGURE" ? 503 : 502;
+    return res.status(statutHttp).json({ error: e.message });
+  }
+
+  db.data.mailsNonRattaches = db.data.mailsNonRattaches || [];
+  db.data.mailsNonRattaches.unshift({
+    id: nanoid(),
+    direction: "envoye",
+    de: adresseMailPole(mailEnvoi),
+    a: destinataire,
+    ...(cc.length ? { cc } : {}),
+    objet,
+    corps,
+    piecesJointes,
+    date: new Date().toISOString(),
+    lu: true,
+    espaceId: espace,
+    pourUtilisateurId: req.utilisateur.id,
+  });
+  await db.write();
+  res.json({ ok: true, destinataire, aRattacher: true });
 });
 
 // Aperçu de la mise en page officielle (voir emailOfficiel.js), sans rien

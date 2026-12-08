@@ -530,6 +530,20 @@ export const api = {
     }).then(handle);
   },
 
+  // Depuis « Nouveau message » dans la Boîte mail quand aucune fiche n'a été
+  // liée (adresse tapée directement) : le serveur relie quand même si
+  // l'adresse correspond à une fiche connue (voir trouverFicheExpediteur),
+  // sinon le mail part en texte simple et reste « À rattacher ».
+  envoyerMailDepuisBoite: ({ objet, corps, destinataire, cc = [], piecesJointes = [] }) => {
+    const donnees = new FormData();
+    donnees.append("objet", objet);
+    donnees.append("corps", corps);
+    donnees.append("destinataire", destinataire || "");
+    donnees.append("cc", JSON.stringify(cc));
+    for (const f of piecesJointes) donnees.append("piecesJointes", f);
+    return fetch(`${BASE}/boite-mail/envoyer`, { method: "POST", body: donnees }).then(handle);
+  },
+
   apercuEmail: (id, { corps, depuis = "generale" }) =>
     fetch(`${BASE}/entreprises/${id}/emails/apercu`, {
       method: "POST",
