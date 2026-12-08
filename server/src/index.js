@@ -4101,7 +4101,15 @@ app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (re
   const fiche = trouverFicheExpediteur(destinataire);
   if (fiche && db.data.entreprises.includes(fiche)) {
     if (!estVisiblePar(fiche, req.utilisateur)) {
-      return res.status(403).json({ error: "Ce dossier est assigné à un autre agent." });
+      // Nomme l'agent déjà en charge (plutôt qu'un message muet) : il sait
+      // ainsi à qui demander d'être ajouté comme binôme sur cette fiche (voir
+      // POST .../binome) au lieu de rester bloqué sans savoir pourquoi.
+      const agent = nomUtilisateur(fiche.assigneA);
+      return res.status(403).json({
+        error: `Cette adresse appartient déjà à la fiche « ${fiche.nom} », suivie par ${
+          agent || "un autre agent"
+        }. Demandez-lui de vous ajouter comme binôme sur cette fiche, ou passez par un administrateur.`,
+      });
     }
     req.entreprise = fiche;
     return traiterEnvoiMail(req, res);
