@@ -18,7 +18,14 @@ async function verifierActuel(utilisateur, motDePasse) {
 export function enregistrerRoutesMonCompte(app, { exigerAuth }) {
   app.get("/api/moi/compte", exigerAuth, (req, res) => {
     const u = req.utilisateur;
-    res.json({ email: u.email, prenom: u.prenom || "", nom: u.nom || "", role: u.role, aMotDePasse: Boolean(u.motDePasseHash) });
+    res.json({
+      email: u.email,
+      prenom: u.prenom || "",
+      nom: u.nom || "",
+      role: u.role,
+      aMotDePasse: Boolean(u.motDePasseHash),
+      signaturePersonnelle: u.signaturePersonnelle || null,
+    });
   });
 
   app.post("/api/moi/profil", exigerAuth, async (req, res) => {
@@ -45,6 +52,20 @@ export function enregistrerRoutesMonCompte(app, { exigerAuth }) {
     await db.write();
     console.log(`[compte] ${ancien} → ${email} (changé par l'utilisateur).`);
     res.json({ ok: true, email });
+  });
+
+  // Ligne personnelle (nom/fonction) ajoutée sous la signature officielle du
+  // pôle, qui ne change pas (voir construireSignature, mailSignature.js) —
+  // une fois enregistrée, elle reste figée telle quelle (ne suit plus
+  // automatiquement un changement ultérieur de prénom/nom) jusqu'à ce que
+  // l'agent revienne lui-même la modifier. Texte vide = retour au nom de
+  // profil affiché par défaut (voir signaturePersonnelle: null côté GET).
+  app.post("/api/moi/signature", exigerAuth, async (req, res) => {
+    const u = req.utilisateur;
+    const texte = String(req.body.texte || "").trim().slice(0, 300);
+    u.signaturePersonnelle = texte || null;
+    await db.write();
+    res.json({ ok: true, signaturePersonnelle: u.signaturePersonnelle });
   });
 
   app.post("/api/moi/mot-de-passe", exigerAuth, async (req, res) => {

@@ -24,6 +24,7 @@ export default function MonCompte({ onFermer }) {
   const [profil, setProfil] = useState({ prenom: "", nom: "" });
   const [email, setEmail] = useState({ email: "", motDePasse: "" });
   const [mdp, setMdp] = useState({ actuel: "", nouveau: "", confirmation: "" });
+  const [signature, setSignature] = useState("");
   const [messages, setMessages] = useState({});
   const [enCours, setEnCours] = useState(null);
   const [aRecharger, setARecharger] = useState(false);
@@ -34,6 +35,10 @@ export default function MonCompte({ onFermer }) {
         setCompte(c);
         setProfil({ prenom: c.prenom, nom: c.nom });
         setEmail({ email: c.email, motDePasse: "" });
+        // Tant que rien n'est enregistré, affiche le nom de profil par
+        // défaut (voir signaturePersonnelle: null côté serveur) — « Enregistrer »
+        // le fige ensuite tel quel, même si le nom de profil change plus tard.
+        setSignature(c.signaturePersonnelle ?? `${c.prenom} ${c.nom}`.trim());
       })
       .catch((e) => setMessages({ general: { texte: e.message } }));
   }, []);
@@ -102,6 +107,34 @@ export default function MonCompte({ onFermer }) {
                 Enregistrer le nom
               </button>
               <Message m={messages.profil} />
+            </form>
+
+            <form
+              className="space-y-2 border-t border-slate-100 dark:border-slate-700 pt-4"
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                soumettre("signature", async () => {
+                  await appel("/api/moi/signature", { texte: signature });
+                  return "Signature enregistrée — utilisée désormais sur tous vos mails.";
+                });
+              }}
+            >
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Ma signature personnelle</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Ajoutée en dessous de la signature officielle du pôle (qui ne change pas) sur tous vos mails — votre nom par
+                défaut, à adapter si besoin (fonction, etc.).
+              </p>
+              <textarea
+                value={signature}
+                onChange={(e) => setSignature(e.target.value)}
+                rows={2}
+                maxLength={300}
+                className={`${champ} resize-y`}
+              />
+              <button type="submit" disabled={enCours === "signature"} className={bouton}>
+                Enregistrer la signature
+              </button>
+              <Message m={messages.signature} />
             </form>
 
             <form

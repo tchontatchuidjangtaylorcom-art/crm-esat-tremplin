@@ -450,6 +450,7 @@ function Lecture({ mail, admin, onMaj, onSuivi }) {
 }
 
 function Repondre({ mail, onMaj }) {
+  const { utilisateur } = useAuth();
   const [ouvert, setOuvert] = useState(false);
   const [corps, setCorps] = useState("");
   const [enCours, setEnCours] = useState(false);
@@ -460,7 +461,7 @@ function Repondre({ mail, onMaj }) {
     if (!ouvert || corps) return;
     api
       .getStatutMail()
-      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s })}`))
+      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s, signaturePersonnelle: utilisateur?.signaturePersonnelle })}`))
       .catch(() => setCorps("Bonjour,\n\n"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ouvert]);
@@ -524,6 +525,7 @@ function Repondre({ mail, onMaj }) {
 // du dossier « Brouillons » (voir ouvrir() dans BoiteMail) — rouvre
 // directement le formulaire, déjà lié à sa fiche.
 function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnuler, onEnvoye, onBrouillonSupprime }) {
+  const { utilisateur } = useAuth();
   const { estOeth, estCee } = useEspaces();
   const formatOfficielDisponible = estOeth || estCee;
   const [entreprises, setEntreprises] = useState(null);
@@ -593,7 +595,7 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
     if (!destinataire.trim()) setDestinataire(fiche.contact?.email || "");
     api
       .getStatutMail()
-      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s })}`))
+      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s, signaturePersonnelle: utilisateur?.signaturePersonnelle })}`))
       .catch(() => setCorps("Bonjour,\n\n"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fiche]);

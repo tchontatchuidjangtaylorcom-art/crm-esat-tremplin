@@ -172,8 +172,15 @@ export default function MessagerieMail({ entreprise, onMaj }) {
   }, [entreprise.id]);
 
   function inserer(modele) {
-    setObjet(remplirJetons(modele.objet, { statutMail, collecteur: entreprise.collecteur, espace: espace?.id, nomEspace: espace?.nom }));
-    setCorps(remplirJetons(modele.corps, { statutMail, collecteur: entreprise.collecteur, espace: espace?.id, nomEspace: espace?.nom }));
+    const jetons = {
+      statutMail,
+      collecteur: entreprise.collecteur,
+      espace: espace?.id,
+      nomEspace: espace?.nom,
+      signaturePersonnelle: utilisateur?.signaturePersonnelle,
+    };
+    setObjet(remplirJetons(modele.objet, jetons));
+    setCorps(remplirJetons(modele.corps, jetons));
   }
 
   // Génération sur demande (jamais automatique) : l'agent déclenche
@@ -188,7 +195,7 @@ export default function MessagerieMail({ entreprise, onMaj }) {
     try {
       const resultat = await api.genererEmailIA(entreprise.id);
       setObjet(resultat.objet);
-      setCorps(resultat.corps.replaceAll("{{SIGNATURE}}", construireSignature({ statutMail })));
+      setCorps(resultat.corps.replaceAll("{{SIGNATURE}}", construireSignature({ statutMail, signaturePersonnelle: utilisateur?.signaturePersonnelle })));
     } catch (e) {
       setErreurGeneration(e.message);
     } finally {
