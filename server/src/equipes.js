@@ -110,8 +110,9 @@ export function estVisibleParEquipe(entreprise, utilisateur) {
 
 // Équipe à poser sur une fiche à sa création : celle de l'agent auquel elle
 // est assignée d'emblée, sinon celle du compte qui la crée (import, recherche
-// ponctuelle) — jamais écrasée ensuite (une fiche garde son équipe d'origine,
-// comme elle garde déjà son espace d'origine).
+// ponctuelle). Une ré-attribution ultérieure à un agent d'une autre équipe
+// (voir /api/entreprises/:id/assigner) met à jour l'équipe de la fiche pour
+// suivre son nouvel agent ; seul l'espace d'origine, lui, ne change jamais.
 export function equipeDeCreation({ assigneA, utilisateur } = {}) {
   const agent =
     (assigneA && db.data.utilisateurs.find((u) => u.id === assigneA)) || utilisateur || null;

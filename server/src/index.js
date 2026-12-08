@@ -2998,8 +2998,9 @@ app.post("/api/entreprises/:id/assigner", exigerAdmin, async (req, res) => {
   if (!entreprise) return res.status(404).json({ error: "Entreprise introuvable" });
 
   const utilisateurId = req.body.utilisateurId || null;
+  let cible = null;
   if (utilisateurId) {
-    const cible = trouverUtilisateurParId(utilisateurId);
+    cible = trouverUtilisateurParId(utilisateurId);
     if (!cible || cible.statut !== "valide") {
       return res.status(400).json({ error: "Agent introuvable ou compte non validé." });
     }
@@ -3009,6 +3010,12 @@ app.post("/api/entreprises/:id/assigner", exigerAdmin, async (req, res) => {
   if (utilisateurId && utilisateurId !== entreprise.assigneA) {
     entreprise.assignationVue = utilisateurId === req.utilisateur.id; // s'assigner soi-même : pas d'alerte
     entreprise.dateAssignation = new Date().toISOString();
+    // Ré-attribution à un agent d'une autre équipe : la fiche suit son
+    // nouvel agent (mails envoyés depuis la fiche, visibilité d'équipe)
+    // plutôt que de garder indéfiniment l'équipe de son tout premier agent.
+    if (cible?.equipeId && cible.equipeId !== entreprise.equipeId) {
+      entreprise.equipeId = cible.equipeId;
+    }
   }
   // Trace dans l'historique de la fiche (qui l'avait, qui l'a maintenant).
   if ((utilisateurId || null) !== (entreprise.assigneA || null)) {
