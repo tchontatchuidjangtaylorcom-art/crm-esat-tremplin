@@ -47,8 +47,34 @@ function formaterLigne(ligne, cle) {
 
 const LIGNE_NUMEROTEE = /^\s*(\d{1,3}[.)])\s+(.*)$/;
 
-export default function TexteFormate({ texte, className = "" }) {
+// Un lien trop long pour tenir sur une ligne de texte brut est parfois coupé
+// par un retour à la ligne « en dur » (fréquent sur les longs liens de
+// vérification type MailinBlack) plutôt que par un vrai retour à la ligne
+// du message — anticipé plutôt que corrigé au cas par cas : on recolle une
+// ligne qui se termine en plein milieu d'un lien avec la ou les lignes
+// suivantes, tant qu'elles ne contiennent aucun espace (un vrai morceau de
+// phrase en a presque toujours un ; un lien coupé, lui, n'en a aucun des
+// deux côtés de la coupure) — on s'arrête à la première ligne vide, ou dès
+// qu'une ligne contient un espace.
+function recoudreLiensCoupes(texte) {
   const lignes = String(texte ?? "").split(/\r?\n/);
+  const resultat = [];
+  for (let i = 0; i < lignes.length; i++) {
+    let ligne = lignes[i];
+    while (/https?:\/\/\S+$/.test(ligne)) {
+      const suivante = lignes[i + 1];
+      const suite = suivante?.trim();
+      if (!suite || /\s/.test(suite)) break;
+      ligne += suite;
+      i++;
+    }
+    resultat.push(ligne);
+  }
+  return resultat.join("\n");
+}
+
+export default function TexteFormate({ texte, className = "" }) {
+  const lignes = recoudreLiensCoupes(texte).split(/\r?\n/);
   return (
     <div className={`break-words ${className}`}>
       {lignes.map((ligne, i) => {
