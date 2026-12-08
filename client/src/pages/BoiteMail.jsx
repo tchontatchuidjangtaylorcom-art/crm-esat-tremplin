@@ -40,6 +40,7 @@ export default function BoiteMail() {
   const [page, setPage] = useState(1);
   const [donnees, setDonnees] = useState(null);
   const [selection, setSelection] = useState(null);
+  const [composer, setComposer] = useState(false);
   const [erreur, setErreur] = useState(null);
 
   const charger = () =>
@@ -65,6 +66,7 @@ export default function BoiteMail() {
   }, [dossier, q, page, commeAgentId]);
 
   async function ouvrir(m) {
+    setComposer(false);
     setSelection(m);
     if (!m.lu) {
       await api.marquerMailLu(m.entrepriseId, m.id).catch(() => {});
@@ -114,7 +116,7 @@ export default function BoiteMail() {
 
         {/* Liste */}
         <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[calc(100vh-11rem)]">
-          <div className="p-2 border-b border-slate-100 dark:border-slate-700">
+          <div className="p-2 border-b border-slate-100 dark:border-slate-700 flex gap-2">
             <input
               value={q}
               onChange={(e) => {
@@ -124,6 +126,17 @@ export default function BoiteMail() {
               placeholder="Rechercher (entreprise, adresse, objet, texte)…"
               className={champ}
             />
+            <button
+              type="button"
+              onClick={() => {
+                setSelection(null);
+                setComposer(true);
+              }}
+              title="Écrire à un client sans quitter la boîte mail"
+              className="shrink-0 rounded-lg bg-marine-700 hover:bg-marine-800 text-white text-sm font-semibold px-3 py-2"
+            >
+              ✏️ Nouveau
+            </button>
           </div>
           <ul className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
             {!donnees && <li className="p-4 text-sm text-slate-400">Chargement…</li>}
@@ -172,8 +185,19 @@ export default function BoiteMail() {
 
         {/* Lecture */}
         <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 max-h-[calc(100vh-11rem)] overflow-y-auto">
-          {!selection ? (
-            <p className="text-sm text-slate-400">Choisissez un e-mail à gauche.</p>
+          {composer ? (
+            <NouveauMessage
+              commeAgentId={commeAgentId}
+              onAnnuler={() => setComposer(false)}
+              onEnvoye={() => {
+                setComposer(false);
+                setDossier("envoyes");
+                setPage(1);
+                charger();
+              }}
+            />
+          ) : !selection ? (
+            <p className="text-sm text-slate-400">Choisissez un e-mail à gauche, ou « ✏️ Nouveau » pour écrire à un client.</p>
           ) : (
             <Lecture
               key={selection.id}
@@ -331,6 +355,134 @@ function Repondre({ mail, onMaj }) {
           {enCours ? "Envoi…" : "Envoyer"}
         </button>
         <button type="button" onClick={() => setOuvert(false)} className="text-sm text-slate-500 hover:underline">
+          Annuler
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Écrire à un client sans partir d'un mail reçu : on cherche sa fiche (nom,
+// SIRET, ville ou adresse déjà connue), puis le formulaire est le même que
+// pour une réponse — l'agent n'a plus besoin d'ouvrir la fiche pour écrire.
+function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
+  const [entreprises, setEntreprises] = useState(null);
+  const [recherche, setRecherche] = useState("");
+  const [fiche, setFiche] = useState(null);
+  const [destinataire, setDestinataire] = useState("");
+  const [objet, setObjet] = useState("");
+  const [corps, setCorps] = useState("");
+  const [enCours, setEnCours] = useState(false);
+  const [erreur, setErreur] = useState(null);
+  const [envoye, setEnvoye] = useState(false);
+
+  useEffect(() => {
+    api
+      .listEntreprises(commeAgentId)
+      .then(setEntreprises)
+      .catch((e) => setErreur(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commeAgentId]);
+
+  useEffect(() => {
+    if (!fiche || corps) return;
+    setDestinataire(fiche.contact?.email || "");
+    api
+      .getStatutMail()
+      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s })}`))
+      .catch(() => setCorps("Bonjour,\n\n"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fiche]);
+
+  const resultats = useMemo(() => {
+    if (!entreprises) return [];
+    const t = recherche.trim().toLowerCase();
+    if (!t) return [];
+    return entreprises
+      .filter((e) => `${e.nom} ${e.siret || ""} ${e.ville || ""} ${e.contact?.email || ""}`.toLowerCase().includes(t))
+      .slice(0, 8);
+  }, [entreprises, recherche]);
+
+  if (envoye) return <p className="text-sm text-emerald-700">✓ Message envoyé (visible dans « Envoyés » et sur la fiche).</p>;
+
+  if (!fiche) {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">✏️ Nouveau message : à quel client écrire ?</p>
+        <input
+          autoFocus
+          value={recherche}
+          onChange={(e) => setRecherche(e.target.value)}
+          placeholder="Nom de l'entreprise, SIRET, ville ou adresse e-mail…"
+          className={champ}
+        />
+        <ul className="space-y-1">
+          {resultats.map((e) => (
+            <li key={e.id}>
+              <button
+                type="button"
+                onClick={() => setFiche(e)}
+                className="w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700/50"
+              >
+                <span className="font-medium text-slate-800 dark:text-slate-100">{e.nom}</span>{" "}
+                <span className="text-xs text-slate-400">
+                  {[e.contact?.email, e.codePostal, e.ville].filter(Boolean).join(" · ")}
+                </span>
+              </button>
+            </li>
+          ))}
+          {entreprises && recherche.trim() && !resultats.length && (
+            <li className="text-xs text-slate-400">Aucune fiche trouvée.</li>
+          )}
+        </ul>
+        {erreur && <p className="text-xs text-red-600">{erreur}</p>}
+        <button type="button" onClick={onAnnuler} className="text-sm text-slate-500 hover:underline">
+          Annuler
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-slate-700 dark:text-slate-200">
+        À : <strong>{fiche.nom}</strong>{" "}
+        <button type="button" onClick={() => setFiche(null)} className="text-xs text-marine-700 dark:text-marine-300 hover:underline">
+          (changer)
+        </button>
+      </p>
+      <input
+        type="email"
+        value={destinataire}
+        onChange={(e) => setDestinataire(e.target.value)}
+        placeholder="Adresse e-mail du destinataire"
+        className={champ}
+      />
+      <input value={objet} onChange={(e) => setObjet(e.target.value)} placeholder="Objet" className={champ} />
+      <textarea value={corps} onChange={(e) => setCorps(e.target.value)} rows={10} spellCheck lang="fr" className={`${champ} resize-y`} />
+      {erreur && <p className="text-xs text-red-600">{erreur}</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={!destinataire.trim() || !objet.trim() || !corps.trim() || enCours}
+          onClick={async () => {
+            setEnCours(true);
+            setErreur(null);
+            try {
+              await api.envoyerEmail(fiche.id, { objet, corps, destinataire: destinataire.trim() });
+              setEnvoye(true);
+              setTimeout(onEnvoye, 1500);
+            } catch (e) {
+              setErreur(e.message);
+            } finally {
+              setEnCours(false);
+            }
+          }}
+          className="rounded-lg bg-marine-700 hover:bg-marine-800 text-white text-sm font-semibold px-4 py-2 disabled:opacity-40"
+        >
+          {enCours ? "Envoi…" : "Envoyer"}
+        </button>
+        <button type="button" onClick={onAnnuler} className="text-sm text-slate-500 hover:underline">
           Annuler
         </button>
       </div>
