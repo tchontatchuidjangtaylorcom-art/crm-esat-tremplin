@@ -229,6 +229,17 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         .filter((m) => espaceDuMailNonRattache(m) === espace)
         .filter(visibleParU)
         .map((m) => ({ ...m, aRattacher: true }));
+    } else if (dossier === "brouillons") {
+      // Un brouillon reste sur sa fiche (visible de toute l'équipe qui voit
+      // déjà cette fiche, voir POST .../brouillons) — jamais mélangé aux
+      // autres dossiers, seulement listé ici.
+      for (const e of db.data.entreprises) {
+        if (espaceDe(e) !== espace) continue;
+        if (!estVisiblePar(e, u)) continue;
+        for (const b of e.brouillons || []) {
+          items.push({ ...b, entrepriseId: e.id, entrepriseNom: e.nom, direction: "brouillon", lu: true, date: b.dateMaj, brouillon: true });
+        }
+      }
     } else {
       for (const e of db.data.entreprises) {
         if (espaceDe(e) !== espace) continue;
@@ -261,11 +272,13 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
       aRattacher: peutVoirARattacher
         ? nonRattaches().filter((m) => !m.lu && espaceDuMailNonRattache(m) === espace && visibleParU(m)).length
         : 0,
+      brouillons: 0,
     };
     for (const e of db.data.entreprises) {
       if (espaceDe(e) !== espace) continue;
       if (!estVisiblePar(e, u)) continue;
       for (const m of e.emails || []) if (m.direction === "recu" && !m.lu) compteurs.nonLus++;
+      compteurs.brouillons += (e.brouillons || []).length;
     }
     compteurs.nonLus += compteurs.aRattacher;
 
@@ -294,6 +307,12 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         entrepriseNom: m.entrepriseNom || null,
         dernierAppel: m.dernierAppel || null,
         aRattacher: Boolean(m.aRattacher),
+        // Brouillon (voir dossier "brouillons" ci-dessus) : champs nécessaires
+        // pour rouvrir « Nouveau message » pré-rempli exactement comme laissé.
+        brouillon: Boolean(m.brouillon),
+        formatOfficiel: Boolean(m.formatOfficiel),
+        joindrePdf: Boolean(m.joindrePdf),
+        depuis: m.depuis || "generale",
       })),
     });
   });

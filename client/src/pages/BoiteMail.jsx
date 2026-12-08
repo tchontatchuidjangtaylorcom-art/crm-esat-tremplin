@@ -10,6 +10,7 @@ import TexteFormate from "../components/TexteFormate.jsx";
 import { SuiviAppelDepuisMail } from "../components/SuiviAppel.jsx";
 import BanniereSupervision from "../components/BanniereSupervision.jsx";
 import SelecteurPersonne from "../components/SelecteurPersonne.jsx";
+import { useEspaces } from "../espace.js";
 
 // Boîte mail du CRM (voir server/src/boiteMail.js) : tous les e-mails
 // envoyés et reçus au même endroit — lire, répondre, relier un mail inconnu
@@ -21,6 +22,7 @@ const DOSSIERS = [
   { cle: "non_lus", label: "Non lus", icone: "🔵" },
   { cle: "recus", label: "Reçus", icone: "📥" },
   { cle: "envoyes", label: "Envoyés", icone: "📤" },
+  { cle: "brouillons", label: "Brouillons", icone: "📝" },
   { cle: "a_rattacher", label: "À rattacher", icone: "❓", admin: true },
   { cle: "tous", label: "Tout", icone: "🗂" },
 ];
@@ -39,6 +41,9 @@ export default function BoiteMail() {
   const [donnees, setDonnees] = useState(null);
   const [selection, setSelection] = useState(null);
   const [composer, setComposer] = useState(false);
+  // Brouillon ouvert depuis le dossier « Brouillons » (voir ouvrir ci-dessous) :
+  // pré-remplit la fenêtre de composition au lieu d'en ouvrir une vierge.
+  const [brouillonEnEdition, setBrouillonEnEdition] = useState(null);
   const [erreur, setErreur] = useState(null);
 
   const charger = () =>
@@ -64,7 +69,14 @@ export default function BoiteMail() {
   }, [dossier, q, page, commeAgentId]);
 
   async function ouvrir(m) {
+    if (m.brouillon) {
+      setSelection(null);
+      setBrouillonEnEdition(m);
+      setComposer(true);
+      return;
+    }
     setComposer(false);
+    setBrouillonEnEdition(null);
     setSelection(m);
     if (!m.lu) {
       await api.marquerMailLu(m.entrepriseId, m.id).catch(() => {});
@@ -94,7 +106,14 @@ export default function BoiteMail() {
         {/* Dossiers */}
         <nav className="space-y-1">
           {DOSSIERS.filter((d) => !d.admin || peutGererARattacher).map((d) => {
-            const compte = d.cle === "non_lus" ? donnees?.compteurs.nonLus : d.cle === "a_rattacher" ? donnees?.compteurs.aRattacher : null;
+            const compte =
+              d.cle === "non_lus"
+                ? donnees?.compteurs.nonLus
+                : d.cle === "a_rattacher"
+                  ? donnees?.compteurs.aRattacher
+                  : d.cle === "brouillons"
+                    ? donnees?.compteurs.brouillons
+                    : null;
             return (
               <button
                 key={d.cle}
@@ -133,6 +152,7 @@ export default function BoiteMail() {
               type="button"
               onClick={() => {
                 setSelection(null);
+                setBrouillonEnEdition(null);
                 setComposer(true);
               }}
               title="Écrire à un client sans quitter la boîte mail"
@@ -154,13 +174,15 @@ export default function BoiteMail() {
                   <div className="flex items-center justify-between gap-2">
                     <span className={`text-sm truncate ${m.lu ? "text-slate-600 dark:text-slate-300" : "font-bold text-slate-900 dark:text-white"}`}>
                       {!m.lu && <span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5 align-middle" />}
-                      {m.direction === "envoye" ? `À : ${m.entrepriseNom || m.a}` : m.entrepriseNom || m.nomExpediteur || m.de}
+                      {m.direction === "envoye" || m.direction === "brouillon" ? `À : ${m.entrepriseNom || m.a || "?"}` : m.entrepriseNom || m.nomExpediteur || m.de}
                     </span>
                     <span className="shrink-0 text-[11px] text-slate-400">{formatDateHeure(m.date)}</span>
                   </div>
-                  <div className={`text-xs truncate ${m.lu ? "text-slate-500" : "text-slate-800 dark:text-slate-100 font-medium"}`}>{m.objet}</div>
+                  <div className={`text-xs truncate ${m.lu ? "text-slate-500" : "text-slate-800 dark:text-slate-100 font-medium"}`}>
+                    {m.objet || (m.direction === "brouillon" ? "(sans objet)" : "")}
+                  </div>
                   <div className="text-[11px] text-slate-400 truncate">
-                    {m.direction === "envoye" ? "📤 " : "📥 "}
+                    {m.direction === "brouillon" ? "📝 Brouillon · " : m.direction === "envoye" ? "📤 " : "📥 "}
                     {m.campagne ? "Campagne · " : ""}
                     {m.aRattacher ? "❓ À rattacher · " : ""}
                     {m.dernierAppel ? `📞 Appelé le ${new Date(m.dernierAppel).toLocaleDateString("fr-FR")} · ` : ""}
@@ -191,11 +213,21 @@ export default function BoiteMail() {
           {composer ? (
             <NouveauMessage
               commeAgentId={commeAgentId}
-              onAnnuler={() => setComposer(false)}
+              brouillonInitial={brouillonEnEdition}
+              onAnnuler={() => {
+                setComposer(false);
+                setBrouillonEnEdition(null);
+              }}
               onEnvoye={() => {
                 setComposer(false);
+                setBrouillonEnEdition(null);
                 setDossier("envoyes");
                 setPage(1);
+                charger();
+              }}
+              onBrouillonSupprime={() => {
+                setComposer(false);
+                setBrouillonEnEdition(null);
                 charger();
               }}
             />
@@ -434,18 +466,48 @@ function Repondre({ mail, onMaj }) {
 }
 
 // Écrire à un client sans partir d'un mail reçu : on cherche sa fiche (nom,
-// SIRET, ville ou adresse déjà connue), puis le formulaire est le même que
-// pour une réponse — l'agent n'a plus besoin d'ouvrir la fiche pour écrire.
-function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
+// SIRET, ville ou adresse déjà connue), puis une fenêtre de composition
+// complète — Cc, pièces jointes, mise en page officielle (même gabarit que
+// sur la fiche, voir server/src/emailOfficiel.js) avec aperçu, et brouillon
+// — reprend exactement là où MessagerieMail.jsx s'arrête côté fiche, pour ne
+// plus obliger à ouvrir la fiche pour écrire. `brouillonInitial` : item du
+// dossier « Brouillons » (voir ouvrir() dans BoiteMail) — rouvre directement
+// le formulaire plutôt que la recherche.
+function NouveauMessage({ commeAgentId, brouillonInitial, onAnnuler, onEnvoye, onBrouillonSupprime }) {
+  const { estOeth, estCee } = useEspaces();
+  const formatOfficielDisponible = estOeth || estCee;
   const [entreprises, setEntreprises] = useState(null);
   const [recherche, setRecherche] = useState("");
   const [fiche, setFiche] = useState(null);
-  const [destinataire, setDestinataire] = useState("");
-  const [objet, setObjet] = useState("");
-  const [corps, setCorps] = useState("");
+  const [chargementFiche, setChargementFiche] = useState(Boolean(brouillonInitial));
+  const [brouillonId, setBrouillonId] = useState(brouillonInitial?.id || null);
+  const [destinataire, setDestinataire] = useState(brouillonInitial?.a || "");
+  const [cc, setCc] = useState((brouillonInitial?.cc || []).join(", "));
+  const [objet, setObjet] = useState(brouillonInitial?.objet || "");
+  const [corps, setCorps] = useState(brouillonInitial?.corps || "");
+  const [joindrePdf, setJoindrePdf] = useState(brouillonInitial?.joindrePdf || false);
+  const [formatOfficiel, setFormatOfficiel] = useState(brouillonInitial ? Boolean(brouillonInitial.formatOfficiel) : true);
+  const [depuis, setDepuis] = useState(brouillonInitial?.depuis || "generale");
+  const [fichiers, setFichiers] = useState([]);
   const [enCours, setEnCours] = useState(false);
+  const [brouillonEnCours, setBrouillonEnCours] = useState(false);
+  const [brouillonEnregistre, setBrouillonEnregistre] = useState(false);
+  const [apercuHtml, setApercuHtml] = useState(null);
+  const [apercuEnCours, setApercuEnCours] = useState(false);
   const [erreur, setErreur] = useState(null);
   const [envoye, setEnvoye] = useState(false);
+
+  // Reprise d'un brouillon : récupère la fiche pour l'en-tête (nom, lien) —
+  // les champs du formulaire sont déjà pré-remplis ci-dessus.
+  useEffect(() => {
+    if (!brouillonInitial) return;
+    api
+      .getEntreprise(brouillonInitial.entrepriseId)
+      .then((e) => setFiche(e))
+      .catch((e) => setErreur(e.message))
+      .finally(() => setChargementFiche(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     api
@@ -455,8 +517,9 @@ function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commeAgentId]);
 
+  // Nouveau message (pas une reprise de brouillon) : pré-remplit adresse + signature.
   useEffect(() => {
-    if (!fiche || corps) return;
+    if (!fiche || brouillonInitial || corps) return;
     setDestinataire(fiche.contact?.email || "");
     api
       .getStatutMail()
@@ -474,6 +537,59 @@ function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
       .slice(0, 8);
   }, [entreprises, recherche]);
 
+  const ccTableau = () => cc.split(/[,;]+/).map((a) => a.trim()).filter(Boolean);
+
+  async function enregistrerEnBrouillon() {
+    if (!fiche) return;
+    setBrouillonEnCours(true);
+    setErreur(null);
+    try {
+      const b = await api.enregistrerBrouillon(fiche.id, {
+        id: brouillonId,
+        a: destinataire.trim(),
+        cc: ccTableau(),
+        objet,
+        corps,
+        formatOfficiel: formatOfficiel && formatOfficielDisponible,
+        joindrePdf,
+        depuis,
+      });
+      setBrouillonId(b.id);
+      setBrouillonEnregistre(true);
+      setTimeout(() => setBrouillonEnregistre(false), 3000);
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setBrouillonEnCours(false);
+    }
+  }
+
+  async function supprimerBrouillonCourant() {
+    if (!fiche || !brouillonId) return;
+    if (!window.confirm("Supprimer ce brouillon ?")) return;
+    try {
+      await api.supprimerBrouillon(fiche.id, brouillonId);
+      onBrouillonSupprime();
+    } catch (e) {
+      setErreur(e.message);
+    }
+  }
+
+  async function voirApercu() {
+    if (!fiche || !corps.trim()) return;
+    setApercuEnCours(true);
+    setErreur(null);
+    try {
+      const { html } = await api.apercuEmail(fiche.id, { corps, depuis });
+      setApercuHtml(html);
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setApercuEnCours(false);
+    }
+  }
+
+  if (chargementFiche) return <p className="text-sm text-slate-400">Chargement du brouillon…</p>;
   if (envoye) return <p className="text-sm text-emerald-700">✓ Message envoyé (visible dans « Envoyés » et sur la fiche).</p>;
 
   if (!fiche) {
@@ -518,9 +634,11 @@ function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
     <div className="space-y-2">
       <p className="text-sm text-slate-700 dark:text-slate-200">
         À : <strong>{fiche.nom}</strong>{" "}
-        <button type="button" onClick={() => setFiche(null)} className="text-xs text-marine-700 dark:text-marine-300 hover:underline">
-          (changer)
-        </button>
+        {!brouillonInitial && (
+          <button type="button" onClick={() => setFiche(null)} className="text-xs text-marine-700 dark:text-marine-300 hover:underline">
+            (changer)
+          </button>
+        )}
       </p>
       <input
         type="email"
@@ -529,10 +647,74 @@ function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
         placeholder="Adresse e-mail du destinataire"
         className={champ}
       />
+      <input
+        value={cc}
+        onChange={(e) => setCc(e.target.value)}
+        placeholder="Cc (facultatif, séparés par des virgules)"
+        className={champ}
+      />
       <input value={objet} onChange={(e) => setObjet(e.target.value)} placeholder="Objet" className={champ} />
       <textarea value={corps} onChange={(e) => setCorps(e.target.value)} rows={10} spellCheck lang="fr" className={`${champ} resize-y`} />
+
+      <div className="text-xs text-slate-500 dark:text-slate-400">
+        <label className="block mb-1">Pièces jointes (5 maximum, 10 Mo chacune)</label>
+        <input
+          type="file"
+          multiple
+          onChange={(e) => setFichiers([...e.target.files].slice(0, 5))}
+          className="block w-full text-xs text-slate-500 dark:text-slate-400"
+        />
+        {fichiers.length > 0 && (
+          <ul className="mt-1 space-y-0.5">
+            {fichiers.map((f, i) => (
+              <li key={i}>
+                📎 {f.name} ({(f.size / 1024 / 1024).toFixed(1)} Mo)
+              </li>
+            ))}
+          </ul>
+        )}
+        {brouillonId && <p className="mt-1">Les pièces jointes ne sont pas conservées dans le brouillon — à rajouter avant l'envoi.</p>}
+      </div>
+
+      {estOeth && (
+        <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <input type="checkbox" checked={joindrePdf} onChange={(e) => setJoindrePdf(e.target.checked)} />
+          Joindre la synthèse OETH en PDF (effectif, déficit, contribution estimée) — facultatif
+        </label>
+      )}
+      {formatOfficielDisponible && (
+        <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <input type="checkbox" checked={formatOfficiel} onChange={(e) => setFormatOfficiel(e.target.checked)} />
+          Belle mise en forme (logo, boutons, pied de page)
+        </label>
+      )}
+      {formatOfficielDisponible && formatOfficiel && (
+        <div>
+          <button
+            type="button"
+            onClick={voirApercu}
+            disabled={!corps.trim() || apercuEnCours}
+            className="rounded-lg border border-marine-300 dark:border-marine-700 text-marine-800 dark:text-marine-200 text-xs px-3 py-1.5 hover:bg-marine-50 dark:hover:bg-marine-950/40 disabled:opacity-40"
+          >
+            {apercuEnCours ? "Aperçu…" : "👁️ Aperçu"}
+          </button>
+          {apercuHtml && (
+            <div className="mt-2 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between px-2 py-1 bg-slate-50 dark:bg-slate-900 text-[11px] text-slate-500">
+                <span>Aperçu du rendu final</span>
+                <button type="button" onClick={() => setApercuHtml(null)} className="hover:underline">
+                  Fermer
+                </button>
+              </div>
+              <iframe title="Aperçu du mail" srcDoc={apercuHtml} sandbox="" className="w-full h-80 bg-white" />
+            </div>
+          )}
+        </div>
+      )}
+
       {erreur && <p className="text-xs text-red-600">{erreur}</p>}
-      <div className="flex gap-2">
+      {brouillonEnregistre && <p className="text-xs text-emerald-700">✓ Brouillon enregistré.</p>}
+      <div className="flex flex-wrap gap-2 pt-1">
         <button
           type="button"
           disabled={!destinataire.trim() || !objet.trim() || !corps.trim() || enCours}
@@ -540,7 +722,17 @@ function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
             setEnCours(true);
             setErreur(null);
             try {
-              await api.envoyerEmail(fiche.id, { objet, corps, destinataire: destinataire.trim() });
+              await api.envoyerEmail(fiche.id, {
+                objet,
+                corps,
+                destinataire: destinataire.trim(),
+                cc: ccTableau(),
+                formatOfficiel: formatOfficiel && formatOfficielDisponible,
+                joindrePdf,
+                depuis,
+                brouillonId,
+                piecesJointes: fichiers,
+              });
               setEnvoye(true);
               setTimeout(onEnvoye, 1500);
             } catch (e) {
@@ -553,6 +745,19 @@ function NouveauMessage({ commeAgentId, onAnnuler, onEnvoye }) {
         >
           {enCours ? "Envoi…" : "Envoyer"}
         </button>
+        <button
+          type="button"
+          onClick={enregistrerEnBrouillon}
+          disabled={brouillonEnCours || (!objet.trim() && !corps.trim() && !destinataire.trim())}
+          className="rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-medium px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 disabled:opacity-40"
+        >
+          {brouillonEnCours ? "Enregistrement…" : "💾 Enregistrer en brouillon"}
+        </button>
+        {brouillonId && (
+          <button type="button" onClick={supprimerBrouillonCourant} className="text-sm text-rose-600 hover:underline">
+            🗑 Supprimer le brouillon
+          </button>
+        )}
         <button type="button" onClick={onAnnuler} className="text-sm text-slate-500 hover:underline">
           Annuler
         </button>

@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
@@ -254,6 +255,7 @@ function enrichir(entreprise) {
   return {
     ...entreprise,
     emails: entreprise.emails || [],
+    brouillons: entreprise.brouillons || [],
     // Recherche d'e-mail PDN/Anglais en cours (voir rechercherEmailAuto) :
     // l'interface recharge la fiche jusqu'à ce qu'elle se termine.
     rechercheEmailAutoEnCours: rechercheEmailAutoEnCours(entreprise),
@@ -3785,11 +3787,62 @@ app.post("/api/entreprises/:id/emails/lu", exigerAuth, chargerEntrepriseAutorise
   res.json(enrichir(entreprise));
 });
 
+// Pièces jointes libres sur un mail (voir « Nouveau message » dans la Boîte
+// mail) : jamais écrites sur disque, seulement gardées en mémoire le temps de
+// l'envoi (la synthèse PDF, plus bas, fonctionne déjà ainsi) — un brouillon
+// ne les conserve donc pas (voir POST .../brouillons), la base lowdb
+// sérialise tout le fichier à chaque écriture et des pièces jointes en
+// base64 l'alourdiraient beaucoup trop.
+const uploadPiecesJointesMail = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 5 },
+}).array("piecesJointes", 5);
+// Erreur multer (fichier/nombre trop grand) renvoyée proprement au lieu de
+// planter la requête ; sur un corps JSON classique (MessagerieMail.jsx),
+// multer ne reconnaît pas le Content-Type et appelle next() sans y toucher.
+function avecPiecesJointesMail(req, res, next) {
+  uploadPiecesJointesMail(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || "Pièce jointe invalide (5 maximum, 10 Mo chacune)." });
+    next();
+  });
+}
+
+// Bandeau du pôle (voir emailOfficiel.js) : utilisé à l'envoi réel ET pour
+// l'aperçu (voir .../emails/apercu ci-dessous) — jamais deux implémentations
+// à garder synchronisées. `rendezVous`/`dossier` : liens réels de la fiche
+// (jeton créé au premier appel, voir lienRendezVousClient/lienFicheClient),
+// à enregistrer par l'appelant si `.cree`.
+function construireMiseEnPageOfficielle({ entreprise, corps, espaceEntreprise, mailEnvoi, joindrePdf }) {
+  const rendezVous = lienRendezVousClient(entreprise);
+  const dossier = espaceEntreprise === "oeth" ? lienFicheClient(entreprise) : null;
+  const html =
+    espaceEntreprise === "oeth"
+      ? genererEmailOfficielHtml({
+          entreprise,
+          corps,
+          poleInfo: { email: adresseMailPole(mailEnvoi), telephone: telephonePole() },
+          lienRendezVous: rendezVous.url,
+          lienDossier: dossier.url,
+          avecPdf: Boolean(joindrePdf),
+        })
+      : genererEmailOfficielHtmlCee({
+          entreprise,
+          corps,
+          poleInfo: { email: adresseMailPole(mailEnvoi), telephone: telephonePole() },
+          lienRendezVous: rendezVous.url,
+        });
+  return { html, rendezVous, dossier };
+}
+
 // Envoie un mail réel au contact de l'entreprise depuis l'adresse unique du
 // pôle (contact@oeth-fiph.fr), avec une signature qui engage nommément
 // l'agent connecté, journalise l'envoi dans le fil de messagerie ET dans
-// l'historique du dossier, et bascule son statut sur "Mail".
-app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAutorisee, async (req, res) => {
+// l'historique du dossier, et bascule son statut sur "Mail". Accepte un
+// corps JSON classique (MessagerieMail.jsx, fiche déjà ouverte) ou un
+// multipart/form-data avec pièces jointes (« Nouveau message » dans la
+// Boîte mail) — dans ce second cas les champs arrivent en texte brut
+// (booléens/tableaux à re-décoder, voir aBooleen/tableauCc ci-dessous).
+app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAutorisee, avecPiecesJointesMail, async (req, res) => {
   const entreprise = req.entreprise;
   // La synthèse PDF de contribution n'a de sens que dans l'espace OETH. La
   // mise en page officielle existe aussi pour CEE (voir emailOfficiel.js,
@@ -3799,15 +3852,23 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
   const espaceEntreprise = espaceDe(entreprise);
   const ESPACES_AVEC_FORMAT_OFFICIEL = new Set(["oeth", "cee"]);
 
+  const corpsRequete = req.body || {};
+  const aBooleen = (v) => v === true || v === "true" || v === "1" || v === "on";
+  const tableauCc = (v) => {
+    if (Array.isArray(v)) return v;
+    if (typeof v !== "string" || !v.trim()) return [];
+    try {
+      const parse = JSON.parse(v);
+      return Array.isArray(parse) ? parse : [v];
+    } catch {
+      return v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
+    }
+  };
   // Synthèse PDF : optionnelle, jointe seulement si l'agent coche la case.
   const {
     objet,
     corps,
-    joindrePdf: joindrePdfDemande = false,
     destinataire,
-    formatOfficiel: formatOfficielDemande = false,
-    testVersMoi = false,
-    cc = [],
     // "generale" (par défaut) : boîte de l'équipe de la fiche, ou boîte
     // partagée du pôle si l'équipe n'en a pas de propre (voir mailDeEquipe).
     // "personnelle" : boîte mail propre à l'agent connecté (voir mailPersonnel
@@ -3816,7 +3877,11 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
     // dans la boîte générale (comportement normal du mail : la réponse suit
     // l'adresse qui a envoyé le dernier message, pas un réglage à part).
     depuis = "generale",
-  } = req.body;
+  } = corpsRequete;
+  const joindrePdfDemande = aBooleen(corpsRequete.joindrePdf);
+  const formatOfficielDemande = aBooleen(corpsRequete.formatOfficiel);
+  const testVersMoi = aBooleen(corpsRequete.testVersMoi);
+  const cc = tableauCc(corpsRequete.cc);
   const joindrePdf = joindrePdfDemande && espaceEntreprise === "oeth";
   const formatOfficiel = formatOfficielDemande && ESPACES_AVEC_FORMAT_OFFICIEL.has(espaceEntreprise);
   if (!objet?.trim() || !corps?.trim()) {
@@ -3901,9 +3966,11 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
       : "Eco Smart France";
 
   // PDF de synthèse OETH (voir pdfSynthese.js), joint seulement quand l'agent
-  // coche la case : les montants sont d'abord présentés au téléphone.
-  let piecesJointes = [];
-  let piecesJointesEnvoi;
+  // coche la case : les montants sont d'abord présentés au téléphone. Vient
+  // s'ajouter aux pièces jointes libres déposées dans le formulaire (voir
+  // avecPiecesJointesMail ci-dessus), 5 au total, jamais écrites sur disque.
+  const piecesJointes = [];
+  const piecesJointesEnvoi = [];
   if (joindrePdf) {
     const pdf = await genererSynthesePdf({
       entreprise,
@@ -3911,36 +3978,22 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
       poleInfo: { email: adresseMailPole(mailEnvoi), telephone: telephonePole() },
     });
     const nomFichier = `synthese-oeth-${(entreprise.nom || "entreprise").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.pdf`;
-    piecesJointesEnvoi = [{ filename: nomFichier, content: pdf, contentType: "application/pdf" }];
-    piecesJointes = [{ nom: nomFichier, taille: pdf.length }];
+    piecesJointesEnvoi.push({ filename: nomFichier, content: pdf, contentType: "application/pdf" });
+    piecesJointes.push({ nom: nomFichier, taille: pdf.length });
+  }
+  for (const f of req.files || []) {
+    piecesJointesEnvoi.push({ filename: f.originalname, content: f.buffer, contentType: f.mimetype });
+    piecesJointes.push({ nom: f.originalname, taille: f.size });
   }
 
-  // Mise en page officielle (voir emailOfficiel.js) : bandeau du pôle et
-  // bouton « Parler à un conseiller », qui mène à la page de prise de
-  // rendez-vous de cette fiche (voir vitrineRdv.js) — le client choisit un
-  // créneau et l'agent est prévenu. Le texte brut reste envoyé en version
-  // alternative, avec le même lien.
-  const rendezVous = formatOfficiel ? lienRendezVousClient(entreprise) : null;
-  // Le dossier (calcul de contribution + mise à jour) n'existe que pour OETH :
-  // pas de simulateur CEE dans le CRM pour l'instant.
-  const dossier = formatOfficiel && espaceEntreprise === "oeth" ? lienFicheClient(entreprise) : null;
-  const html = !formatOfficiel
-    ? undefined
-    : espaceEntreprise === "oeth"
-      ? genererEmailOfficielHtml({
-          entreprise,
-          corps,
-          poleInfo: { email: adresseMailPole(mailEnvoi), telephone: telephonePole() },
-          lienRendezVous: rendezVous.url,
-          lienDossier: dossier.url,
-          avecPdf: Boolean(joindrePdf),
-        })
-      : genererEmailOfficielHtmlCee({
-          entreprise,
-          corps,
-          poleInfo: { email: adresseMailPole(mailEnvoi), telephone: telephonePole() },
-          lienRendezVous: rendezVous.url,
-        });
+  // Mise en page officielle (voir emailOfficiel.js et construireMiseEnPageOfficielle
+  // ci-dessus) : bandeau du pôle et bouton « Parler à un conseiller », qui
+  // mène à la page de prise de rendez-vous de cette fiche (voir vitrineRdv.js)
+  // — le client choisit un créneau et l'agent est prévenu. Le texte brut
+  // reste envoyé en version alternative, avec le même lien.
+  const { html, rendezVous, dossier } = formatOfficiel
+    ? construireMiseEnPageOfficielle({ entreprise, corps, espaceEntreprise, mailEnvoi, joindrePdf })
+    : { html: undefined, rendezVous: null, dossier: null };
 
   try {
     await envoyerMail({
@@ -4011,9 +4064,69 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
   entreprise.contact = entreprise.contact || {};
   if (nouvelleAdresse) ajouterEmailFiche(entreprise.contact, nouvelleAdresse, "Ajoutée depuis la boîte mail");
   for (const adresse of copiesEnvoi) ajouterEmailFiche(entreprise.contact, adresse, "Ajoutée en copie d'un mail");
+  // Un envoi réussi depuis un brouillon le fait disparaître (voir POST/DELETE
+  // .../brouillons plus bas) — jamais sur un simple test à soi-même.
+  if (corpsRequete.brouillonId) {
+    entreprise.brouillons = (entreprise.brouillons || []).filter((b) => b.id !== corpsRequete.brouillonId);
+  }
 
   await db.write();
   res.json(enrichir(entreprise));
+});
+
+// Aperçu de la mise en page officielle (voir emailOfficiel.js), sans rien
+// envoyer ni enregistrer sur la fiche — utilisé par le bouton « 👁️ Aperçu »
+// de la fenêtre de composition. Les liens réels de la fiche (rendez-vous,
+// dossier client) sont bien ceux qui partiraient à l'envoi (voir
+// construireMiseEnPageOfficielle), au cas où l'agent les copie depuis l'aperçu.
+app.post("/api/entreprises/:id/emails/apercu", exigerAuth, chargerEntrepriseAutorisee, async (req, res) => {
+  const entreprise = req.entreprise;
+  const espaceEntreprise = espaceDe(entreprise);
+  if (!new Set(["oeth", "cee"]).has(espaceEntreprise)) {
+    return res.status(400).json({ error: "Mise en page officielle non disponible pour cet espace." });
+  }
+  const { corps, depuis = "generale" } = req.body;
+  if (!corps?.trim()) return res.status(400).json({ error: "Texte du message requis pour l'aperçu." });
+  const mailPerso = depuis === "personnelle" ? mailPersonnel(req.utilisateur) : null;
+  const mailEnvoi = mailPerso || mailDeFiche(entreprise);
+  const { html, rendezVous, dossier } = construireMiseEnPageOfficielle({ entreprise, corps, espaceEntreprise, mailEnvoi, joindrePdf: false });
+  if (rendezVous?.cree || dossier?.cree) await db.write();
+  res.json({ html });
+});
+
+// Brouillons de mail (voir « Nouveau message » dans la Boîte mail) : stockés
+// sur la fiche elle-même, donc visibles/modifiables par toute l'équipe qui
+// voit déjà cette fiche (même règle que les mails envoyés/reçus) — jamais de
+// pièce jointe conservée ici (voir avecPiecesJointesMail plus haut), à
+// rajouter au moment de l'envoi réel. `id` fourni dans le corps : met à jour
+// ce brouillon au lieu d'en créer un nouveau.
+app.post("/api/entreprises/:id/brouillons", exigerAuth, chargerEntrepriseAutorisee, async (req, res) => {
+  const entreprise = req.entreprise;
+  const { id, a = "", cc = [], objet = "", corps = "", formatOfficiel = false, joindrePdf = false, depuis = "generale" } = req.body;
+  entreprise.brouillons = entreprise.brouillons || [];
+  const champs = {
+    a: String(a || "").trim(),
+    cc: Array.isArray(cc) ? cc.filter(Boolean) : [],
+    objet: String(objet || ""),
+    corps: String(corps || ""),
+    formatOfficiel: Boolean(formatOfficiel),
+    joindrePdf: Boolean(joindrePdf),
+    depuis: depuis === "personnelle" ? "personnelle" : "generale",
+    auteurId: req.utilisateur.id,
+    dateMaj: new Date().toISOString(),
+  };
+  const i = id ? entreprise.brouillons.findIndex((b) => b.id === id) : -1;
+  const brouillon = i !== -1 ? Object.assign(entreprise.brouillons[i], champs) : { id: nanoid(), ...champs };
+  if (i === -1) entreprise.brouillons.unshift(brouillon);
+  await db.write();
+  res.json(brouillon);
+});
+
+app.delete("/api/entreprises/:id/brouillons/:brouillonId", exigerAuth, chargerEntrepriseAutorisee, async (req, res) => {
+  const entreprise = req.entreprise;
+  entreprise.brouillons = (entreprise.brouillons || []).filter((b) => b.id !== req.params.brouillonId);
+  await db.write();
+  res.json({ ok: true });
 });
 
 // ---- Chat interne (Groupes / Privés) + centre de notifications ----

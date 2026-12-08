@@ -501,12 +501,50 @@ export const api = {
 
   marquerEmailsLus: (id) => fetch(`${BASE}/entreprises/${id}/emails/lu`, { method: "POST" }).then(handle),
 
-  envoyerEmail: (id, { objet, corps, joindrePdf = false, destinataire }) =>
-    fetch(`${BASE}/entreprises/${id}/emails/envoyer`, {
+  // Avec `piecesJointes` (tableau de File, 5 maximum) : passe en
+  // multipart/form-data — le serveur décode alors cc/booléens depuis du texte
+  // (voir avecPiecesJointesMail dans index.js). Sans pièce jointe : JSON
+  // classique, inchangé pour les appels existants (Répondre, MessagerieMail.jsx).
+  envoyerEmail: (
+    id,
+    { objet, corps, joindrePdf = false, destinataire, cc = [], formatOfficiel = false, depuis = "generale", testVersMoi = false, brouillonId = null, piecesJointes = [] }
+  ) => {
+    if (piecesJointes.length > 0) {
+      const donnees = new FormData();
+      donnees.append("objet", objet);
+      donnees.append("corps", corps);
+      donnees.append("destinataire", destinataire || "");
+      donnees.append("joindrePdf", joindrePdf ? "1" : "0");
+      donnees.append("formatOfficiel", formatOfficiel ? "1" : "0");
+      donnees.append("depuis", depuis);
+      donnees.append("testVersMoi", testVersMoi ? "1" : "0");
+      if (brouillonId) donnees.append("brouillonId", brouillonId);
+      donnees.append("cc", JSON.stringify(cc));
+      for (const f of piecesJointes) donnees.append("piecesJointes", f);
+      return fetch(`${BASE}/entreprises/${id}/emails/envoyer`, { method: "POST", body: donnees }).then(handle);
+    }
+    return fetch(`${BASE}/entreprises/${id}/emails/envoyer`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ objet, corps, joindrePdf, destinataire }),
+      body: JSON.stringify({ objet, corps, joindrePdf, destinataire, cc, formatOfficiel, depuis, testVersMoi, brouillonId }),
+    }).then(handle);
+  },
+
+  apercuEmail: (id, { corps, depuis = "generale" }) =>
+    fetch(`${BASE}/entreprises/${id}/emails/apercu`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ corps, depuis }),
     }).then(handle),
+
+  enregistrerBrouillon: (id, donnees) =>
+    fetch(`${BASE}/entreprises/${id}/brouillons`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    }).then(handle),
+  supprimerBrouillon: (id, brouillonId) =>
+    fetch(`${BASE}/entreprises/${id}/brouillons/${brouillonId}`, { method: "DELETE" }).then(handle),
 
   soumettreFicheProspection: (id, donnees) =>
     fetch(`${BASE}/entreprises/${id}/fiche-prospection`, {
