@@ -3094,16 +3094,28 @@ app.post("/api/entreprises/:id/superviseur", exigerAuth, chargerEntrepriseAutori
 // Binôme d'une fiche : l'agent assigné (ou un administrateur) confie AUSSI
 // la fiche à un collègue (agent, superviseur ou admin) — agent occupé ou
 // indisponible, lead à faire suivre. La fiche reste aux deux : l'agent la
-// garde, le binôme la voit, appelle et reçoit les alertes. Le binôme peut se
-// retirer lui-même. Noté dans les commentaires de la fiche.
-app.post("/api/entreprises/:id/binome", exigerAuth, chargerEntrepriseAutorisee, async (req, res) => {
-  const entreprise = req.entreprise;
+// garde, le binôme la voit, appelle et reçoit les alertes, et reçoit aussi
+// les mails qui reviennent (voir estVisiblePar : binomeId compte comme
+// assigneA pour la visibilité). Le binôme peut se retirer lui-même. Noté
+// dans les commentaires de la fiche.
+// Pas de chargerEntrepriseAutorisee ici : un manager (visible via son
+// équipe) ou même un agent extérieur qui vient de se faire bloquer à
+// l'envoi d'un mail (voir traiterEnvoiMail, ficheId/agentNom dans l'erreur)
+// doit pouvoir SE proposer comme binôme sans déjà avoir accès à la fiche —
+// premier arrivé, premier servi, tant qu'elle n'a pas encore de binôme.
+app.post("/api/entreprises/:id/binome", exigerAuth, async (req, res) => {
+  const entreprise = findEntreprise(req.params.id);
+  if (!entreprise) return res.status(404).json({ error: "Entreprise introuvable" });
   const u = req.utilisateur;
   const cible = req.body.utilisateurId || null;
-  if (!estAdmin(u) && entreprise.assigneA !== u.id) {
-    if (!(entreprise.binomeId === u.id && !cible)) {
-      return res.status(403).json({ error: "Seul l'agent assigné à la fiche (ou un administrateur) peut choisir le binôme." });
-    }
+  const estProprietaire = estAdmin(u) || entreprise.assigneA === u.id;
+  const seRetire = entreprise.binomeId === u.id && !cible;
+  const seDeclareBinome = !estProprietaire && cible === u.id && !entreprise.binomeId;
+  if (!estProprietaire && !seRetire && !seDeclareBinome) {
+    if (!estVisiblePar(entreprise, u)) return res.status(403).json({ error: "Ce dossier est assigné à un autre agent." });
+    return res.status(403).json({
+      error: "Seul l'agent assigné à la fiche (ou un administrateur) peut choisir le binôme — vous pouvez vous ajouter vous-même si elle n'en a pas encore.",
+    });
   }
   if (cible) {
     const b = trouverUtilisateurParId(cible);
@@ -3879,10 +3891,16 @@ async function traiterEnvoiMail(req, res) {
   const u = req.utilisateur;
   if (!estAdmin(u) && entreprise.assigneA && entreprise.assigneA !== u.id && entreprise.binomeId !== u.id && entreprise.superviseurId !== u.id) {
     const agent = nomUtilisateur(entreprise.assigneA);
+    // Champs structurés (pas seulement le texte) pour que le client propose
+    // directement "Se mettre en binôme" (voir POST .../binome ci-dessus) sans
+    // que l'agent ait à retrouver la fiche lui-même.
     return res.status(403).json({
       error: `Cette fiche est suivie par ${
         agent || "un autre agent"
-      } : demandez-lui de vous ajouter comme binôme pour pouvoir envoyer un mail sur ce dossier, ou passez par un administrateur.`,
+      } : mettez-vous en binôme pour pouvoir envoyer un mail sur ce dossier, ou passez par un administrateur.`,
+      ficheId: entreprise.id,
+      agentId: entreprise.assigneA,
+      agentNom: agent,
     });
   }
   // La synthèse PDF de contribution n'a de sens que dans l'espace OETH. La

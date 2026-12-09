@@ -15,6 +15,14 @@ async function handle(res) {
     }
     const erreur = new Error(body.error || `Erreur HTTP ${res.status}`);
     erreur.code = body.code;
+    // Envoi de mail bloqué par une fiche déjà suivie par quelqu'un d'autre
+    // (voir traiterEnvoiMail côté serveur) : permet d'afficher "Se mettre en
+    // binôme" sans que l'agent ait à retrouver la fiche lui-même.
+    if (body.ficheId) {
+      erreur.ficheId = body.ficheId;
+      erreur.agentId = body.agentId;
+      erreur.agentNom = body.agentNom;
+    }
     // Crédit de l'API Claude épuisé : affiche le bandeau de recharge
     // (voir AlerteCreditsIA.jsx), quel que soit l'écran qui a déclenché l'appel.
     if (body.lienRecharge) {

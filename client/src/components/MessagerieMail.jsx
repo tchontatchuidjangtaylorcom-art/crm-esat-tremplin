@@ -84,6 +84,13 @@ export default function MessagerieMail({ entreprise, onMaj }) {
   const [testEnvoye, setTestEnvoye] = useState(null);
   const [envoiEnCours, setEnvoiEnCours] = useState(false);
   const [erreur, setErreur] = useState(null);
+  // Envoi bloqué car la fiche est déjà suivie par un autre agent (voir
+  // traiterEnvoiMail côté serveur, erreur enrichie de ficheId/agentNom) :
+  // propose de se mettre en binôme plutôt que de laisser l'agent bloqué
+  // sans recours (voir seMettreEnBinome ci-dessous).
+  const [blocageBinome, setBlocageBinome] = useState(null);
+  const [binomeEnCours, setBinomeEnCours] = useState(false);
+  const [binomeFait, setBinomeFait] = useState(false);
   const [toastEnvoi, setToastEnvoi] = useState(null);
   const [iaConfiguree, setIaConfiguree] = useState(null);
   const [generationEnCours, setGenerationEnCours] = useState(false);
@@ -210,7 +217,16 @@ export default function MessagerieMail({ entreprise, onMaj }) {
       body: JSON.stringify(corpsRequete),
     });
     const donnees = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(donnees.error || `Erreur HTTP ${res.status}`);
+    if (!res.ok) {
+      const erreur = new Error(donnees.error || `Erreur HTTP ${res.status}`);
+      // Fiche déjà suivie par quelqu'un d'autre (voir traiterEnvoiMail côté
+      // serveur) : permet de proposer "Se mettre en binôme" juste en dessous.
+      if (donnees.ficheId) {
+        erreur.binomePossible = true;
+        erreur.agentNom = donnees.agentNom;
+      }
+      throw erreur;
+    }
     return donnees;
   }
 
@@ -236,6 +252,7 @@ export default function MessagerieMail({ entreprise, onMaj }) {
     if (invalide) return setErreur(`Adresse invalide : ${invalide}`);
     setEnvoiEnCours(true);
     setErreur(null);
+    setBlocageBinome(null);
     try {
       const updated = await appelEnvoi({
         objet,
@@ -259,8 +276,28 @@ export default function MessagerieMail({ entreprise, onMaj }) {
       setOuvert(false);
     } catch (e) {
       setErreur(e.message);
+      if (e.binomePossible) setBlocageBinome({ agentNom: e.agentNom });
     } finally {
       setEnvoiEnCours(false);
+    }
+  }
+
+  // "Se mettre en binôme" proposé juste après un envoi bloqué (voir
+  // blocageBinome ci-dessus) : la fiche reste aussi à l'agent titulaire, mais
+  // devient visible et envoyable par celui qui vient de cliquer — premier
+  // arrivé, premier servi tant qu'elle n'a pas déjà un binôme (voir la route
+  // POST .../binome côté serveur).
+  async function seMettreEnBinome() {
+    setBinomeEnCours(true);
+    try {
+      await api.definirBinome(entreprise.id, utilisateur.id);
+      setBlocageBinome(null);
+      setErreur(null);
+      setBinomeFait(true);
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setBinomeEnCours(false);
     }
   }
 
@@ -680,6 +717,25 @@ export default function MessagerieMail({ entreprise, onMaj }) {
             </p>
           )}
           {erreur && <p className="text-xs text-red-600 dark:text-red-400">{erreur}</p>}
+          {blocageBinome && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              <button
+                type="button"
+                onClick={seMettreEnBinome}
+                disabled={binomeEnCours}
+                className="rounded-lg border border-amber-400 dark:border-amber-700 px-2 py-1 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-40"
+              >
+                {binomeEnCours
+                  ? "…"
+                  : `👥 Se mettre en binôme avec ${blocageBinome.agentNom || "cet agent"} pour pouvoir envoyer`}
+              </button>
+            </p>
+          )}
+          {binomeFait && (
+            <p className="text-xs text-emerald-700 dark:text-emerald-400">
+              ✓ Vous êtes maintenant en binôme sur cette fiche — cliquez de nouveau sur Envoyer.
+            </p>
+          )}
           {testAutorise && (
             <button
               type="button"

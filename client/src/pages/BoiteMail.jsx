@@ -537,6 +537,13 @@ function Repondre({ mail, onMaj }) {
   const [enCours, setEnCours] = useState(false);
   const [erreur, setErreur] = useState(null);
   const [envoye, setEnvoye] = useState(false);
+  // Fiche déjà suivie par un autre agent (voir traiterEnvoiMail côté serveur,
+  // erreur enrichie de ficheId/agentNom) : propose de se mettre en binôme
+  // plutôt que de laisser l'agent (ou le manager qui lit le mail de son
+  // équipe) bloqué sans recours.
+  const [blocageBinome, setBlocageBinome] = useState(null);
+  const [binomeEnCours, setBinomeEnCours] = useState(false);
+  const [binomeFait, setBinomeFait] = useState(false);
 
   useEffect(() => {
     if (!ouvert || corps) return;
@@ -563,6 +570,35 @@ function Repondre({ mail, onMaj }) {
       </p>
       <textarea value={corps} onChange={(e) => setCorps(e.target.value)} rows={10} spellCheck lang="fr" className={`${champ} resize-y`} />
       {erreur && <p className="text-xs text-red-600">{erreur}</p>}
+      {blocageBinome && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          <button
+            type="button"
+            disabled={binomeEnCours}
+            onClick={async () => {
+              setBinomeEnCours(true);
+              try {
+                await api.definirBinome(mail.entrepriseId, utilisateur.id);
+                setBlocageBinome(null);
+                setErreur(null);
+                setBinomeFait(true);
+              } catch (e) {
+                setErreur(e.message);
+              } finally {
+                setBinomeEnCours(false);
+              }
+            }}
+            className="rounded-lg border border-amber-400 dark:border-amber-700 px-2 py-1 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-40"
+          >
+            {binomeEnCours ? "…" : `👥 Se mettre en binôme avec ${blocageBinome.agentNom || "cet agent"} pour pouvoir envoyer`}
+          </button>
+        </p>
+      )}
+      {binomeFait && (
+        <p className="text-xs text-emerald-700 dark:text-emerald-400">
+          ✓ Vous êtes maintenant en binôme sur cette fiche — cliquez de nouveau sur Envoyer.
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           type="button"
@@ -570,12 +606,14 @@ function Repondre({ mail, onMaj }) {
           onClick={async () => {
             setEnCours(true);
             setErreur(null);
+            setBlocageBinome(null);
             try {
               await api.envoyerEmail(mail.entrepriseId, { objet, corps, destinataire: mail.de });
               setEnvoye(true);
               setTimeout(onMaj, 1500);
             } catch (e) {
               setErreur(e.message);
+              if (e.ficheId) setBlocageBinome({ agentNom: e.agentNom });
             } finally {
               setEnCours(false);
             }
@@ -630,6 +668,13 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
   const [apercuEnCours, setApercuEnCours] = useState(false);
   const [erreur, setErreur] = useState(null);
   const [envoye, setEnvoye] = useState(false);
+  // Adresse tapée qui correspond à une fiche déjà suivie par un autre agent
+  // (voir traiterEnvoiMail côté serveur, erreur enrichie de ficheId/agentNom) :
+  // propose de se mettre en binôme plutôt que de laisser l'envoi bloqué sans
+  // recours.
+  const [blocageBinome, setBlocageBinome] = useState(null);
+  const [binomeEnCours, setBinomeEnCours] = useState(false);
+  const [binomeFait, setBinomeFait] = useState(false);
 
   // Reprise d'un brouillon : récupère la fiche pour l'en-tête (nom, lien) —
   // les champs du formulaire sont déjà pré-remplis ci-dessus.
@@ -908,6 +953,35 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
       )}
 
       {erreur && <p className="text-xs text-red-600">{erreur}</p>}
+      {blocageBinome && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          <button
+            type="button"
+            disabled={binomeEnCours}
+            onClick={async () => {
+              setBinomeEnCours(true);
+              try {
+                await api.definirBinome(blocageBinome.ficheId, utilisateur.id);
+                setBlocageBinome(null);
+                setErreur(null);
+                setBinomeFait(true);
+              } catch (e) {
+                setErreur(e.message);
+              } finally {
+                setBinomeEnCours(false);
+              }
+            }}
+            className="rounded-lg border border-amber-400 dark:border-amber-700 px-2 py-1 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-40"
+          >
+            {binomeEnCours ? "…" : `👥 Se mettre en binôme avec ${blocageBinome.agentNom || "cet agent"} pour pouvoir envoyer`}
+          </button>
+        </p>
+      )}
+      {binomeFait && (
+        <p className="text-xs text-emerald-700 dark:text-emerald-400">
+          ✓ Vous êtes maintenant en binôme sur cette fiche — cliquez de nouveau sur Envoyer.
+        </p>
+      )}
       {brouillonEnregistre && <p className="text-xs text-emerald-700">✓ Brouillon enregistré.</p>}
       <div className="flex flex-wrap gap-2 pt-1">
         <button
@@ -916,6 +990,7 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
           onClick={async () => {
             setEnCours(true);
             setErreur(null);
+            setBlocageBinome(null);
             try {
               if (fiche) {
                 await api.envoyerEmail(fiche.id, {
@@ -942,6 +1017,7 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
               setTimeout(onEnvoye, 1500);
             } catch (e) {
               setErreur(e.message);
+              if (e.ficheId) setBlocageBinome({ ficheId: e.ficheId, agentNom: e.agentNom });
             } finally {
               setEnCours(false);
             }
