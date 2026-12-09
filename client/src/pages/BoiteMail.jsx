@@ -633,7 +633,11 @@ function Repondre({ mail, onMaj }) {
     if (!ouvert || corps) return;
     api
       .getStatutMail()
-      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s, signaturePersonnelle: utilisateur?.signaturePersonnelle })}`))
+      .then((s) =>
+        setCorps(
+          `Bonjour,\n\n\n\n${construireSignature({ statutMail: s, signaturePersonnelle: utilisateur?.signaturePersonnelle, telephonePersonnel: utilisateur?.telephonePersonnel })}`
+        )
+      )
       .catch(() => setCorps("Bonjour,\n\n"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ouvert]);
@@ -828,7 +832,11 @@ function NouveauMessage({
     if (!destinataire.trim()) setDestinataire(fiche.contact?.email || "");
     api
       .getStatutMail()
-      .then((s) => setCorps(`Bonjour,\n\n\n\n${construireSignature({ statutMail: s, signaturePersonnelle: utilisateur?.signaturePersonnelle })}`))
+      .then((s) =>
+        setCorps(
+          `Bonjour,\n\n\n\n${construireSignature({ statutMail: s, signaturePersonnelle: utilisateur?.signaturePersonnelle, telephonePersonnel: utilisateur?.telephonePersonnel })}`
+        )
+      )
       .catch(() => setCorps("Bonjour,\n\n"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fiche]);
@@ -855,6 +863,7 @@ function NouveauMessage({
       collecteur: fiche?.collecteur,
       entreprise: fiche?.nom,
       signaturePersonnelle: utilisateur?.signaturePersonnelle,
+      telephonePersonnel: utilisateur?.telephonePersonnel,
     };
     setObjet(remplirJetons(modele.objet, jetons));
     setCorps(remplirJetons(modele.corps, jetons));

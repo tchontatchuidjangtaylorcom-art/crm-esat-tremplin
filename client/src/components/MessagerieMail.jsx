@@ -185,6 +185,7 @@ export default function MessagerieMail({ entreprise, onMaj }) {
       espace: espace?.id,
       nomEspace: espace?.nom,
       signaturePersonnelle: utilisateur?.signaturePersonnelle,
+      telephonePersonnel: utilisateur?.telephonePersonnel,
     };
     setObjet(remplirJetons(modele.objet, jetons));
     setCorps(remplirJetons(modele.corps, jetons));
@@ -202,7 +203,12 @@ export default function MessagerieMail({ entreprise, onMaj }) {
     try {
       const resultat = await api.genererEmailIA(entreprise.id);
       setObjet(resultat.objet);
-      setCorps(resultat.corps.replaceAll("{{SIGNATURE}}", construireSignature({ statutMail, signaturePersonnelle: utilisateur?.signaturePersonnelle })));
+      setCorps(
+        resultat.corps.replaceAll(
+          "{{SIGNATURE}}",
+          construireSignature({ statutMail, signaturePersonnelle: utilisateur?.signaturePersonnelle, telephonePersonnel: utilisateur?.telephonePersonnel })
+        )
+      );
     } catch (e) {
       setErreurGeneration(e.message);
     } finally {

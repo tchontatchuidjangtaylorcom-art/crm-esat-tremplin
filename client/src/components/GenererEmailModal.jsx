@@ -84,7 +84,12 @@ export default function GenererEmailModal({ entreprise, onFermer, autoGenerer: a
   // dépend) — remplace le jeton une seule fois, dès qu'il arrive.
   useEffect(() => {
     if (statutMail && corps.includes("{{SIGNATURE}}")) {
-      setCorps((c) => c.replaceAll("{{SIGNATURE}}", construireSignature({ statutMail, signaturePersonnelle: utilisateur?.signaturePersonnelle })));
+      setCorps((c) =>
+        c.replaceAll(
+          "{{SIGNATURE}}",
+          construireSignature({ statutMail, signaturePersonnelle: utilisateur?.signaturePersonnelle, telephonePersonnel: utilisateur?.telephonePersonnel })
+        )
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statutMail]);
@@ -100,7 +105,12 @@ export default function GenererEmailModal({ entreprise, onFermer, autoGenerer: a
       statutMail
         ? corps.replaceAll(
             "{{SIGNATURE}}",
-            construireSignature({ statutMail, collecteur: entreprise?.collecteur, signaturePersonnelle: utilisateur?.signaturePersonnelle })
+            construireSignature({
+              statutMail,
+              collecteur: entreprise?.collecteur,
+              signaturePersonnelle: utilisateur?.signaturePersonnelle,
+              telephonePersonnel: utilisateur?.telephonePersonnel,
+            })
           )
         : corps
     );

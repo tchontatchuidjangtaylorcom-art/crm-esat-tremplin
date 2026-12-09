@@ -26,6 +26,7 @@ export function enregistrerRoutesMonCompte(app, { exigerAuth }) {
       role: u.role,
       aMotDePasse: Boolean(u.motDePasseHash),
       signaturePersonnelle: u.signaturePersonnelle || null,
+      telephonePersonnel: u.telephonePersonnel || null,
     });
   });
 
@@ -61,12 +62,17 @@ export function enregistrerRoutesMonCompte(app, { exigerAuth }) {
   // automatiquement un changement ultérieur de prénom/nom) jusqu'à ce que
   // l'agent revienne lui-même la modifier. Texte vide = retour au nom de
   // profil affiché par défaut (voir signaturePersonnelle: null côté GET).
+  // `telephone` : numéro personnel propre à cet agent, qui remplace alors le
+  // numéro générique du pôle dans ses propres mails (voir construireSignature) —
+  // chacun le règle pour lui-même, jamais un défaut commun à tous les agents.
   app.post("/api/moi/signature", exigerAuth, async (req, res) => {
     const u = req.utilisateur;
     const texte = String(req.body.texte || "").trim().slice(0, 300);
+    const telephone = String(req.body.telephone || "").trim().slice(0, 40);
     u.signaturePersonnelle = texte || null;
+    u.telephonePersonnel = telephone || null;
     await db.write();
-    res.json({ ok: true, signaturePersonnelle: u.signaturePersonnelle });
+    res.json({ ok: true, signaturePersonnelle: u.signaturePersonnelle, telephonePersonnel: u.telephonePersonnel });
   });
 
   // Modèles de mail personnels : un texte (objet + corps) que l'agent

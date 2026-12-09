@@ -458,7 +458,7 @@ app.post("/api/auth/google", async (req, res) => {
 });
 
 app.get("/api/auth/moi", exigerAuth, (req, res) => {
-  const { id, email, prenom, nom, role, doitChangerMotDePasse, signaturePersonnelle } = req.utilisateur;
+  const { id, email, prenom, nom, role, doitChangerMotDePasse, signaturePersonnelle, telephonePersonnel } = req.utilisateur;
   // `mail` (sans mot de passe) : le sélecteur « Depuis » de MessagerieMail.jsx
   // s'en sert pour savoir si ce compte a une boîte personnelle utilisable.
   res.json({
@@ -474,6 +474,10 @@ app.get("/api/auth/moi", exigerAuth, (req, res) => {
     // l'agent ne l'a jamais enregistrée via « Mon compte » (voir monCompte.js) :
     // le client affiche alors son nom de profil par défaut, sans le figer.
     signaturePersonnelle: signaturePersonnelle || null,
+    // Numéro personnel qui remplace celui du pôle dans la signature de cet
+    // agent uniquement (voir construireSignature, mailSignature.js et
+    // monCompte.js) — `null` tant qu'il ne l'a jamais réglé lui-même.
+    telephonePersonnel: telephonePersonnel || null,
   });
 });
 

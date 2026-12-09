@@ -25,6 +25,7 @@ export default function MonCompte({ onFermer }) {
   const [email, setEmail] = useState({ email: "", motDePasse: "" });
   const [mdp, setMdp] = useState({ actuel: "", nouveau: "", confirmation: "" });
   const [signature, setSignature] = useState("");
+  const [telephoneSignature, setTelephoneSignature] = useState("");
   const [messages, setMessages] = useState({});
   const [enCours, setEnCours] = useState(null);
   const [aRecharger, setARecharger] = useState(false);
@@ -39,6 +40,7 @@ export default function MonCompte({ onFermer }) {
         // défaut (voir signaturePersonnelle: null côté serveur) — « Enregistrer »
         // le fige ensuite tel quel, même si le nom de profil change plus tard.
         setSignature(c.signaturePersonnelle ?? `${c.prenom} ${c.nom}`.trim());
+        setTelephoneSignature(c.telephonePersonnel || "");
       })
       .catch((e) => setMessages({ general: { texte: e.message } }));
   }, []);
@@ -114,7 +116,7 @@ export default function MonCompte({ onFermer }) {
               onSubmit={(ev) => {
                 ev.preventDefault();
                 soumettre("signature", async () => {
-                  await appel("/api/moi/signature", { texte: signature });
+                  await appel("/api/moi/signature", { texte: signature, telephone: telephoneSignature });
                   return "Signature enregistrée — utilisée désormais sur tous vos mails.";
                 });
               }}
@@ -131,6 +133,16 @@ export default function MonCompte({ onFermer }) {
                 maxLength={300}
                 className={`${champ} resize-y`}
               />
+              <label className="block text-xs text-slate-500 dark:text-slate-400 mt-2">
+                Mon numéro de téléphone (remplace celui du pôle, uniquement sur vos mails à vous)
+                <input
+                  value={telephoneSignature}
+                  onChange={(e) => setTelephoneSignature(e.target.value)}
+                  placeholder="Laissez vide pour garder le numéro du pôle"
+                  maxLength={40}
+                  className={champ}
+                />
+              </label>
               <button type="submit" disabled={enCours === "signature"} className={bouton}>
                 Enregistrer la signature
               </button>

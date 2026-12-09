@@ -22,10 +22,10 @@ export function remplirAnnees(texte) {
     .replaceAll("{{ANNEE_SUIVANTE}}", String(annee + 1))
     .replaceAll("{{ANNEE}}", String(annee));
 }
-export function remplirJetons(corps, { statutMail, collecteur, espace, nomEspace, signaturePersonnelle, entreprise } = {}) {
+export function remplirJetons(corps, { statutMail, collecteur, espace, nomEspace, signaturePersonnelle, telephonePersonnel, entreprise } = {}) {
   let texte = remplirAnnees(corps).replaceAll(
     "{{SIGNATURE}}",
-    construireSignature({ statutMail, collecteur, espace, nomEspace, signaturePersonnelle })
+    construireSignature({ statutMail, collecteur, espace, nomEspace, signaturePersonnelle, telephonePersonnel })
   );
   if (entreprise) texte = texte.replaceAll("{{ENTREPRISE}}", entreprise);
   return texte;
@@ -40,10 +40,14 @@ export function remplirJetons(corps, { statutMail, collecteur, espace, nomEspace
 // signature plutôt qu'une marque qui n'est pas la sienne. `signaturePersonnelle` :
 // ligne libre (nom/fonction) que l'agent a enregistrée dans « Mon compte »
 // (voir MonCompte.jsx) — ajoutée EN DESSOUS du bloc officiel du pôle, qui
-// reste, lui, identique pour tout le monde.
-export function construireSignature({ statutMail, collecteur, espace, nomEspace, signaturePersonnelle } = {}) {
+// reste, lui, identique pour tout le monde. `telephonePersonnel` : numéro que
+// l'agent a lui-même réglé dans « Mon compte » — remplace alors le numéro
+// générique du pôle UNIQUEMENT sur ses propres mails (chacun règle le sien,
+// aucun numéro par défaut commun imposé à toute l'équipe).
+export function construireSignature({ statutMail, collecteur, espace, nomEspace, signaturePersonnelle, telephonePersonnel } = {}) {
   const ligneEmail = statutMail?.adresse ? `\n✉️ ${statutMail.adresse}` : "";
-  const ligneTelephone = statutMail?.telephone ? `\n📞 ${statutMail.telephone}` : "";
+  const telephone = telephonePersonnel?.trim() || statutMail?.telephone;
+  const ligneTelephone = telephone ? `\n📞 ${telephone}` : "";
   // Pas d'adresse postale : les bureaux changent, un conseiller la communique.
   const signatureOeth = collecteur === "FIPHFP" ? "Pôle FIPHFP" : "Pôle OETH / AGEFIPH";
   const nom = espace === "cee" ? "Eco Smart France" : espace && espace !== "oeth" ? nomEspace || signatureOeth : signatureOeth;
