@@ -548,8 +548,14 @@ function EtatReleve({ releve, onRelevee }) {
 // ouvrir tout lien dans un nouvel onglet plutôt que dans l'iframe (seul
 // `allow-popups` est accordé au sandbox : aucun script, aucune navigation de
 // la page elle-même) — un clic sur un vrai bouton de mail (ex. « Cliquez
-// ici ! ») fonctionne donc normalement, sans rien risquer de plus. Les
-// images distantes sont bloquées par défaut (comme Zimbra le fait déjà,
+// ici ! ») fonctionne donc normalement, sans rien risquer de plus.
+// `allow-popups-to-escape-sandbox` est indispensable en plus : sans lui, le
+// nouvel onglet hérite des mêmes restrictions que l'iframe (donc aucun
+// script) — une page de destination qui a besoin de JavaScript pour
+// s'afficher (ex. le captcha Mailinblack « Vous n'êtes pas un robot ? »)
+// s'ouvre alors toute cassée (texte brut {{non traduit}}), alors que le même
+// lien cliqué depuis un webmail ordinaire (Zimbra…) s'affiche normalement.
+// Les images distantes sont bloquées par défaut (comme Zimbra le fait déjà,
 // « Cliquez pour charger ») : un expéditeur malveillant s'en sert parfois
 // pour savoir qu'un mail a été ouvert.
 function construireSrcDocMail(html, autoriserImages) {
@@ -574,7 +580,7 @@ function LectureHtml({ html }) {
       <iframe
         title="Contenu du mail"
         srcDoc={construireSrcDocMail(html, imagesAutorisees)}
-        sandbox="allow-popups"
+        sandbox="allow-popups allow-popups-to-escape-sandbox"
         className="w-full h-[32rem] bg-white rounded-lg border border-slate-200 dark:border-slate-700"
       />
     </div>
