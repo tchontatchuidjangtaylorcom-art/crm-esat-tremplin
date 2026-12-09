@@ -18,7 +18,7 @@ import db from "./db.js";
 import { estDesinscritOuDesinscrire } from "./campagnes.js";
 import { estImapConfigure, adresseMailPole } from "./mail.js";
 import { espaceDe, espaceDeRequete } from "./espaces.js";
-import { equipeParId } from "./equipes.js";
+import { equipeParId, estManager } from "./equipes.js";
 
 // Espace d'un mail « à rattacher » : le sien directement s'il vient d'une
 // boîte propre à un espace (domaine CEE dédié, voir espaces.js,
@@ -48,6 +48,20 @@ function dansGraceNonLus(m) {
 function nonRattaches() {
   db.data.mailsNonRattaches = db.data.mailsNonRattaches || [];
   return db.data.mailsNonRattaches;
+}
+
+// Un mail « à rattacher » reçu sur la boîte PROPRE de l'équipe d'un manager
+// (voir rangerMailRecu, `equipeId`) lui appartient : lui seul doit pouvoir le
+// consulter et le rattacher à la bonne fiche de son équipe, jamais celui
+// d'une autre équipe ni celui de la boîte partagée du pôle (`equipeId`
+// absent, réservé aux administrateurs). Utilisé à la fois par la liste (GET
+// /api/boite-mail) et par les actions ci-dessous (lu, rattacher, supprimer).
+function appartientAEquipeManager(m, utilisateur) {
+  return (
+    estManager(utilisateur) &&
+    Boolean(m.equipeId) &&
+    (m.equipeId === utilisateur.equipeId || Boolean(utilisateur.equipesSupervisees?.includes(m.equipeId)))
+  );
 }
 
 // Fiche (active, sinon archivée) à laquelle appartient une adresse.
@@ -263,12 +277,20 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     const dossier = String(req.query.dossier || "recus");
     const q = norm(req.query.q);
     const page = Math.max(1, Number(req.query.page) || 1);
-    // « À rattacher » : réservé aux admins, SAUF les mails de l'import
-    // historique explicitement réservés à une personne précise (voir
-    // rangerMailHistorique, pourUtilisateurId) — cette personne voit alors les
-    // siens, exactement comme un admin le ferait pour tous.
-    const visibleParU = (m) => admin || m.pourUtilisateurId === u.id;
-    const peutVoirARattacher = admin || nonRattaches().some((m) => m.pourUtilisateurId === u.id);
+    // « À rattacher » : réservé aux admins, SAUF :
+    //  - les mails de l'import historique explicitement réservés à une
+    //    personne précise (voir rangerMailHistorique, pourUtilisateurId) —
+    //    cette personne voit alors les siens, exactement comme un admin le
+    //    ferait pour tous ;
+    //  - les mails reçus sur la boîte PROPRE de l'équipe d'un manager (voir
+    //    rangerMailRecu, `equipeId`) : lui seul doit pouvoir les rattacher à
+    //    la bonne fiche de son équipe, jamais ceux d'une autre équipe ni ceux
+    //    de la boîte partagée du pôle (`equipeId` absent) — demande du
+    //    fondateur (2026-12-09) : « il doit pouvoir les avoir [...] lorsqu'il
+    //    entre à l'intérieur, il va savoir que c'est assigné à telle
+    //    personne ».
+    const visibleParU = (m) => admin || m.pourUtilisateurId === u.id || appartientAEquipeManager(m, u);
+    const peutVoirARattacher = admin || nonRattaches().some(visibleParU);
 
     let items = [];
     if (dossier === "a_rattacher") {
@@ -394,8 +416,10 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
 
   // Un admin peut tout gérer dans « à rattacher » ; une personne non-admin ne
   // peut agir que sur les mails qui lui ont été réservés (voir
-  // rangerMailHistorique, pourUtilisateurId).
-  const peutGererNonRattache = (m, utilisateur) => estAdmin(utilisateur) || m?.pourUtilisateurId === utilisateur.id;
+  // rangerMailHistorique, pourUtilisateurId) ou, pour un manager, ceux reçus
+  // sur la boîte propre de sa propre équipe (voir appartientAEquipeManager).
+  const peutGererNonRattache = (m, utilisateur) =>
+    estAdmin(utilisateur) || m?.pourUtilisateurId === utilisateur.id || Boolean(m && appartientAEquipeManager(m, utilisateur));
 
   // Marque un mail lu (fiche visible, ou mail à rattacher autorisé).
   app.post("/api/boite-mail/lu", exigerAuth, async (req, res) => {
