@@ -5,7 +5,7 @@ import { useAuth } from "../AuthContext.jsx";
 import { useSupervision } from "../SupervisionContext.jsx";
 import { estAdmin } from "../roles.js";
 import { formatDateHeure } from "../constants.js";
-import { construireSignature } from "../mailSignature.js";
+import { construireSignature, remplirJetons } from "../mailSignature.js";
 import TexteFormate from "../components/TexteFormate.jsx";
 import { SuiviAppelDepuisMail } from "../components/SuiviAppel.jsx";
 import BanniereSupervision from "../components/BanniereSupervision.jsx";
@@ -348,6 +348,7 @@ export default function BoiteMail() {
               commeAgentId={commeAgentId}
               brouillonInitial={brouillonEnEdition}
               modeleInitial={modeleAUtiliser}
+              modelesPersonnels={modeles}
               onModeleEnregistre={chargerModeles}
               onApercuChange={setApercuLarge}
               onAnnuler={() => {
@@ -730,6 +731,7 @@ function NouveauMessage({
   commeAgentId,
   brouillonInitial,
   modeleInitial,
+  modelesPersonnels,
   onModeleEnregistre,
   onApercuChange,
   onAnnuler,
@@ -740,6 +742,17 @@ function NouveauMessage({
   const { estOeth, estCee } = useEspaces();
   const formatOfficielDisponible = estOeth || estCee;
   const [entreprises, setEntreprises] = useState(null);
+  // Modèles de mails partagés (voir server/src/modelesMails.js, panneau
+  // "Modèles de mails" côté fiches) et statut de la boîte mail connectée
+  // (adresse/téléphone pour la signature) : chargés une fois ici pour que
+  // les modèles soient utilisables en un clic directement depuis ce
+  // formulaire, sans passer par une fiche. Voir inserer() plus bas.
+  const [modelesMails, setModelesMails] = useState(null);
+  const [statutMail, setStatutMail] = useState(null);
+  useEffect(() => {
+    api.getModelesMails().then(setModelesMails).catch(() => {});
+    api.getStatutMail().then(setStatutMail).catch(() => {});
+  }, []);
   const [rechercheOuverte, setRechercheOuverte] = useState(false);
   const [recherche, setRecherche] = useState("");
   const [fiche, setFiche] = useState(null);
@@ -830,6 +843,22 @@ function NouveauMessage({
   }, [entreprises, recherche]);
 
   const ccTableau = () => cc.split(/[,;]+/).map((a) => a.trim()).filter(Boolean);
+
+  // Insertion en un clic d'un modèle (partagé ou personnel) : remplace le
+  // contenu actuel, comme dans MessagerieMail.jsx — {{ENTREPRISE}} se résout
+  // tout de suite si une fiche est déjà reliée, sinon le jeton reste visible
+  // tel quel (l'agent n'a alors qu'à le retaper après coup, ou relier la
+  // fiche d'abord via la recherche).
+  function inserer(modele) {
+    const jetons = {
+      statutMail,
+      collecteur: fiche?.collecteur,
+      entreprise: fiche?.nom,
+      signaturePersonnelle: utilisateur?.signaturePersonnelle,
+    };
+    setObjet(remplirJetons(modele.objet, jetons));
+    setCorps(remplirJetons(modele.corps, jetons));
+  }
 
   async function enregistrerEnBrouillon() {
     if (!fiche) return;
@@ -1003,6 +1032,38 @@ function NouveauMessage({
         placeholder="Cc (facultatif, séparés par des virgules)"
         className={champ}
       />
+
+      {(modelesMails?.modeles?.length > 0 || modelesPersonnels?.length > 0) && (
+        <div className="flex flex-wrap gap-1.5">
+          {estOeth && fiche?.collecteur === "FIPHFP" && (
+            <span className="self-center text-[11px] font-semibold text-violet-700 dark:text-violet-300">🏛 Secteur public (FIPHFP) :</span>
+          )}
+          {modelesMails?.modeles
+            ?.filter((m) => (estOeth && fiche?.collecteur === "FIPHFP" ? m.secteur === "public" : m.secteur !== "public"))
+            .map((m) => (
+              <button
+                key={m.cle}
+                type="button"
+                onClick={() => inserer(m)}
+                className="text-[11px] px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600"
+              >
+                {m.titre}
+              </button>
+            ))}
+          {modelesPersonnels?.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => inserer(m)}
+              title="Modèle personnel — voir « 📑 Modèles » à gauche"
+              className="text-[11px] px-2 py-1 rounded-full border border-marine-300 dark:border-marine-700 text-marine-700 dark:text-marine-300 hover:bg-marine-50 dark:hover:bg-marine-950/40"
+            >
+              📑 {m.nom}
+            </button>
+          ))}
+        </div>
+      )}
+
       <input value={objet} onChange={(e) => setObjet(e.target.value)} placeholder="Objet" className={champ} />
       <textarea value={corps} onChange={(e) => setCorps(e.target.value)} rows={10} spellCheck lang="fr" className={`${champ} resize-y`} />
 

@@ -12,19 +12,23 @@
 // officielle propose le bouton « Parler à un conseiller » (prise de
 // rendez-vous, voir server/src/emailOfficiel.js).
 // Jetons des modèles de mails, remplacés à l'insertion : {{SIGNATURE}},
-// {{ANNEE}} (exercice en cours : 2026, puis 2027 l'an prochain…) et
-// {{ANNEE_SUIVANTE}} (année de la déclaration de cet exercice).
+// {{ANNEE}} (exercice en cours : 2026, puis 2027 l'an prochain…),
+// {{ANNEE_SUIVANTE}} (année de la déclaration de cet exercice) et
+// {{ENTREPRISE}} (nom de la fiche reliée au message — rien n'est remplacé,
+// donc le jeton reste visible tel quel, si aucune fiche n'est encore reliée).
 export function remplirAnnees(texte) {
   const annee = new Date().getFullYear();
   return String(texte || "")
     .replaceAll("{{ANNEE_SUIVANTE}}", String(annee + 1))
     .replaceAll("{{ANNEE}}", String(annee));
 }
-export function remplirJetons(corps, { statutMail, collecteur, espace, nomEspace, signaturePersonnelle } = {}) {
-  return remplirAnnees(corps).replaceAll(
+export function remplirJetons(corps, { statutMail, collecteur, espace, nomEspace, signaturePersonnelle, entreprise } = {}) {
+  let texte = remplirAnnees(corps).replaceAll(
     "{{SIGNATURE}}",
     construireSignature({ statutMail, collecteur, espace, nomEspace, signaturePersonnelle })
   );
+  if (entreprise) texte = texte.replaceAll("{{ENTREPRISE}}", entreprise);
+  return texte;
 }
 
 // `collecteur` : "FIPHFP" pour une fiche publique (signature « Pôle FIPHFP »).
