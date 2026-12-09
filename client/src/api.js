@@ -580,6 +580,18 @@ export const api = {
   supprimerBrouillon: (id, brouillonId) =>
     fetch(`${BASE}/entreprises/${id}/brouillons/${brouillonId}`, { method: "DELETE" }).then(handle),
 
+  // Modèles de mail personnels (propres au compte connecté, voir
+  // server/src/monCompte.js) : à l'inverse d'un brouillon, pas liés à une
+  // fiche — réutilisables pour n'importe quel destinataire.
+  listMesModeles: () => fetch(`${BASE}/moi/modeles`).then(handle),
+  enregistrerModele: (nom, objet, corps) =>
+    fetch(`${BASE}/moi/modeles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nom, objet, corps }),
+    }).then(handle),
+  supprimerModele: (id) => fetch(`${BASE}/moi/modeles/${id}`, { method: "DELETE" }).then(handle),
+
   soumettreFicheProspection: (id, donnees) =>
     fetch(`${BASE}/entreprises/${id}/fiche-prospection`, {
       method: "POST",

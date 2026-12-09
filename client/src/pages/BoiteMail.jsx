@@ -44,6 +44,15 @@ export default function BoiteMail() {
   // Brouillon ouvert depuis le dossier « Brouillons » (voir ouvrir ci-dessous) :
   // pré-remplit la fenêtre de composition au lieu d'en ouvrir une vierge.
   const [brouillonEnEdition, setBrouillonEnEdition] = useState(null);
+  // Modèles de mail personnels (voir server/src/monCompte.js) : liste à part,
+  // pas un "dossier" de GET /api/boite-mail (ce ne sont pas des e-mails) —
+  // utiliser un modèle ouvre juste la composition pré-remplie, sans le lier
+  // à une fiche ni le marquer comme envoyé.
+  const [vueModeles, setVueModeles] = useState(false);
+  const [modeles, setModeles] = useState(null);
+  const [modeleAUtiliser, setModeleAUtiliser] = useState(null);
+  const chargerModeles = () => api.listMesModeles().then(setModeles).catch(() => {});
+  useEffect(chargerModeles, []);
   // Élargit la fenêtre « Nouveau message » pendant que l'aperçu du gabarit
   // (large, ~600 px de large chez le destinataire) est ouvert, pour qu'il ne
   // soit pas coupé dans la colonne étroite habituelle de la modale.
@@ -111,17 +120,19 @@ export default function BoiteMail() {
         <nav className="space-y-1">
           {DOSSIERS.filter((d) => !d.admin || peutGererARattacher).map((d) => {
             const compte = donnees?.compteurs?.[d.compteur];
+            const actif = dossier === d.cle && !vueModeles;
             return (
               <button
                 key={d.cle}
                 type="button"
                 onClick={() => {
+                  setVueModeles(false);
                   setDossier(d.cle);
                   setPage(1);
                   setSelection(null);
                 }}
                 className={`w-full flex items-center justify-between rounded-lg px-3 py-2 text-sm ${
-                  dossier === d.cle ? "bg-marine-800 text-white font-medium" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  actif ? "bg-marine-800 text-white font-medium" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 }`}
               >
                 <span>
@@ -130,11 +141,7 @@ export default function BoiteMail() {
                 {compte > 0 && (
                   <span
                     className={`rounded-full text-[11px] font-bold px-1.5 ${
-                      d.urgent
-                        ? "bg-red-500 text-white"
-                        : dossier === d.cle
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                      d.urgent ? "bg-red-500 text-white" : actif ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
                     }`}
                   >
                     {compte}
@@ -143,6 +150,29 @@ export default function BoiteMail() {
               </button>
             );
           })}
+          {/* Modèles de mail personnels : voir vueModeles ci-dessus, pas un
+              dossier de mails comme les autres entrées ci-dessus. */}
+          <button
+            type="button"
+            onClick={() => {
+              setVueModeles(true);
+              setSelection(null);
+            }}
+            className={`w-full flex items-center justify-between rounded-lg px-3 py-2 text-sm ${
+              vueModeles ? "bg-marine-800 text-white font-medium" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            <span>📑 Modèles</span>
+            {modeles?.length > 0 && (
+              <span
+                className={`rounded-full text-[11px] font-bold px-1.5 ${
+                  vueModeles ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                {modeles.length}
+              </span>
+            )}
+          </button>
         </nav>
 
         {/* Liste */}
@@ -162,6 +192,7 @@ export default function BoiteMail() {
               onClick={() => {
                 setSelection(null);
                 setBrouillonEnEdition(null);
+                setModeleAUtiliser(null);
                 setComposer(true);
               }}
               title="Écrire à un client sans quitter la boîte mail"
@@ -170,50 +201,94 @@ export default function BoiteMail() {
               ✏️ Nouveau
             </button>
           </div>
-          <ul className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
-            {!donnees && <li className="p-4 text-sm text-slate-400">Chargement…</li>}
-            {donnees?.items.length === 0 && <li className="p-4 text-sm text-slate-400">Aucun e-mail ici.</li>}
-            {donnees?.items.map((m) => (
-              <li key={m.id}>
-                <button
-                  type="button"
-                  onClick={() => ouvrir(m)}
-                  className={`w-full text-left px-3 py-2.5 ${selection?.id === m.id ? "bg-marine-50 dark:bg-marine-950/40" : "hover:bg-slate-50 dark:hover:bg-slate-700/50"}`}
-                >
+          {vueModeles ? (
+            <ul className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
+              {!modeles && <li className="p-4 text-sm text-slate-400">Chargement…</li>}
+              {modeles?.length === 0 && (
+                <li className="p-4 text-sm text-slate-400">
+                  Aucun modèle enregistré — ouvrez « ✏️ Nouveau », rédigez un texte, puis « 💾 Enregistrer comme modèle ».
+                </li>
+              )}
+              {modeles?.map((m) => (
+                <li key={m.id} className="px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-sm truncate ${m.lu ? "text-slate-600 dark:text-slate-300" : "font-bold text-slate-900 dark:text-white"}`}>
-                      {!m.lu && <span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5 align-middle" />}
-                      {m.direction === "envoye" || m.direction === "brouillon" ? `À : ${m.entrepriseNom || m.a || "?"}` : m.entrepriseNom || m.nomExpediteur || m.de}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-slate-400">{formatDateHeure(m.date)}</span>
+                    <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">{m.nom}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Supprimer le modèle « ${m.nom} » ?`)) return;
+                        await api.supprimerModele(m.id).catch(() => {});
+                        chargerModeles();
+                      }}
+                      className="shrink-0 text-xs text-rose-600 hover:underline"
+                    >
+                      Supprimer
+                    </button>
                   </div>
-                  <div className={`text-xs truncate ${m.lu ? "text-slate-500" : "text-slate-800 dark:text-slate-100 font-medium"}`}>
-                    {m.objet || (m.direction === "brouillon" ? "(sans objet)" : "")}
-                  </div>
-                  <div className="text-[11px] text-slate-400 truncate">
-                    {m.direction === "brouillon" ? "📝 Brouillon · " : m.direction === "envoye" ? "📤 " : "📥 "}
-                    {m.campagne ? "Campagne · " : ""}
-                    {m.aRattacher ? "❓ À rattacher · " : ""}
-                    {m.dernierAppel ? `📞 Appelé le ${new Date(m.dernierAppel).toLocaleDateString("fr-FR")} · ` : ""}
-                    {m.desinscription ? "🚫 Désinscription · " : ""}
-                    {m.extrait}
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {nbPages > 1 && (
-            <div className="flex items-center justify-between p-2 border-t border-slate-100 dark:border-slate-700 text-xs text-slate-500">
-              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-2 py-1 rounded border disabled:opacity-40">
-                Précédent
-              </button>
-              <span>
-                {page} / {nbPages} · {donnees.total} mails
-              </span>
-              <button type="button" disabled={page >= nbPages} onClick={() => setPage((p) => p + 1)} className="px-2 py-1 rounded border disabled:opacity-40">
-                Suivant
-              </button>
-            </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{m.objet || "(sans objet)"}</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelection(null);
+                      setBrouillonEnEdition(null);
+                      setModeleAUtiliser(m);
+                      setComposer(true);
+                    }}
+                    className="mt-1 rounded-lg border border-marine-600 text-marine-700 dark:text-marine-300 hover:bg-marine-50 dark:hover:bg-marine-950/40 text-xs font-medium px-2 py-1"
+                  >
+                    ✏️ Utiliser ce modèle
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <>
+              <ul className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700">
+                {!donnees && <li className="p-4 text-sm text-slate-400">Chargement…</li>}
+                {donnees?.items.length === 0 && <li className="p-4 text-sm text-slate-400">Aucun e-mail ici.</li>}
+                {donnees?.items.map((m) => (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      onClick={() => ouvrir(m)}
+                      className={`w-full text-left px-3 py-2.5 ${selection?.id === m.id ? "bg-marine-50 dark:bg-marine-950/40" : "hover:bg-slate-50 dark:hover:bg-slate-700/50"}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-sm truncate ${m.lu ? "text-slate-600 dark:text-slate-300" : "font-bold text-slate-900 dark:text-white"}`}>
+                          {!m.lu && <span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5 align-middle" />}
+                          {m.direction === "envoye" || m.direction === "brouillon" ? `À : ${m.entrepriseNom || m.a || "?"}` : m.entrepriseNom || m.nomExpediteur || m.de}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-slate-400">{formatDateHeure(m.date)}</span>
+                      </div>
+                      <div className={`text-xs truncate ${m.lu ? "text-slate-500" : "text-slate-800 dark:text-slate-100 font-medium"}`}>
+                        {m.objet || (m.direction === "brouillon" ? "(sans objet)" : "")}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {m.direction === "brouillon" ? "📝 Brouillon · " : m.direction === "envoye" ? "📤 " : "📥 "}
+                        {m.campagne ? "Campagne · " : ""}
+                        {m.aRattacher ? "❓ À rattacher · " : ""}
+                        {m.dernierAppel ? `📞 Appelé le ${new Date(m.dernierAppel).toLocaleDateString("fr-FR")} · ` : ""}
+                        {m.desinscription ? "🚫 Désinscription · " : ""}
+                        {m.extrait}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {nbPages > 1 && (
+                <div className="flex items-center justify-between p-2 border-t border-slate-100 dark:border-slate-700 text-xs text-slate-500">
+                  <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-2 py-1 rounded border disabled:opacity-40">
+                    Précédent
+                  </button>
+                  <span>
+                    {page} / {nbPages} · {donnees.total} mails
+                  </span>
+                  <button type="button" disabled={page >= nbPages} onClick={() => setPage((p) => p + 1)} className="px-2 py-1 rounded border disabled:opacity-40">
+                    Suivant
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -243,6 +318,7 @@ export default function BoiteMail() {
             if (e.target === e.currentTarget) {
               setComposer(false);
               setBrouillonEnEdition(null);
+              setModeleAUtiliser(null);
               setApercuLarge(false);
             }
           }}
@@ -259,6 +335,7 @@ export default function BoiteMail() {
                 onClick={() => {
                   setComposer(false);
                   setBrouillonEnEdition(null);
+                  setModeleAUtiliser(null);
                   setApercuLarge(false);
                 }}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none"
@@ -270,15 +347,20 @@ export default function BoiteMail() {
             <NouveauMessage
               commeAgentId={commeAgentId}
               brouillonInitial={brouillonEnEdition}
+              modeleInitial={modeleAUtiliser}
+              onModeleEnregistre={chargerModeles}
               onApercuChange={setApercuLarge}
               onAnnuler={() => {
                 setComposer(false);
                 setBrouillonEnEdition(null);
+                setModeleAUtiliser(null);
                 setApercuLarge(false);
               }}
               onEnvoye={() => {
                 setComposer(false);
                 setBrouillonEnEdition(null);
+                setModeleAUtiliser(null);
+                setVueModeles(false);
                 setDossier("envoyes");
                 setPage(1);
                 charger();
@@ -286,6 +368,7 @@ export default function BoiteMail() {
               onBrouillonSupprime={() => {
                 setComposer(false);
                 setBrouillonEnEdition(null);
+                setModeleAUtiliser(null);
                 charger();
               }}
             />
@@ -643,7 +726,16 @@ function Repondre({ mail, onMaj }) {
 // même en texte simple et reste « À rattacher ». `brouillonInitial` : item
 // du dossier « Brouillons » (voir ouvrir() dans BoiteMail) — rouvre
 // directement le formulaire, déjà lié à sa fiche.
-function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnuler, onEnvoye, onBrouillonSupprime }) {
+function NouveauMessage({
+  commeAgentId,
+  brouillonInitial,
+  modeleInitial,
+  onModeleEnregistre,
+  onApercuChange,
+  onAnnuler,
+  onEnvoye,
+  onBrouillonSupprime,
+}) {
   const { utilisateur } = useAuth();
   const { estOeth, estCee } = useEspaces();
   const formatOfficielDisponible = estOeth || estCee;
@@ -655,8 +747,8 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
   const [brouillonId, setBrouillonId] = useState(brouillonInitial?.id || null);
   const [destinataire, setDestinataire] = useState(brouillonInitial?.a || "");
   const [cc, setCc] = useState((brouillonInitial?.cc || []).join(", "));
-  const [objet, setObjet] = useState(brouillonInitial?.objet || "");
-  const [corps, setCorps] = useState(brouillonInitial?.corps || "");
+  const [objet, setObjet] = useState(brouillonInitial?.objet ?? modeleInitial?.objet ?? "");
+  const [corps, setCorps] = useState(brouillonInitial?.corps ?? modeleInitial?.corps ?? "");
   const [joindrePdf, setJoindrePdf] = useState(brouillonInitial?.joindrePdf || false);
   const [formatOfficiel, setFormatOfficiel] = useState(brouillonInitial ? Boolean(brouillonInitial.formatOfficiel) : true);
   const [depuis, setDepuis] = useState(brouillonInitial?.depuis || "generale");
@@ -664,6 +756,8 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
   const [enCours, setEnCours] = useState(false);
   const [brouillonEnCours, setBrouillonEnCours] = useState(false);
   const [brouillonEnregistre, setBrouillonEnregistre] = useState(false);
+  const [modeleEnCours, setModeleEnCours] = useState(false);
+  const [modeleEnregistre, setModeleEnregistre] = useState(false);
   const [apercuHtml, setApercuHtml] = useState(null);
   const [apercuEnCours, setApercuEnCours] = useState(false);
   const [erreur, setErreur] = useState(null);
@@ -759,6 +853,26 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
       setErreur(e.message);
     } finally {
       setBrouillonEnCours(false);
+    }
+  }
+
+  // Modèle personnel (voir server/src/monCompte.js) : contrairement au
+  // brouillon ci-dessus, ne dépend d'aucune fiche — juste l'objet et le
+  // corps actuels, réutilisables ensuite pour n'importe quel destinataire.
+  async function enregistrerCommeModele() {
+    const nom = window.prompt("Nom de ce modèle (pour le retrouver dans « 📑 Modèles ») :", objet || "");
+    if (!nom || !nom.trim()) return;
+    setModeleEnCours(true);
+    setErreur(null);
+    try {
+      await api.enregistrerModele(nom.trim(), objet, corps);
+      onModeleEnregistre?.();
+      setModeleEnregistre(true);
+      setTimeout(() => setModeleEnregistre(false), 3000);
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setModeleEnCours(false);
     }
   }
 
@@ -983,6 +1097,7 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
         </p>
       )}
       {brouillonEnregistre && <p className="text-xs text-emerald-700">✓ Brouillon enregistré.</p>}
+      {modeleEnregistre && <p className="text-xs text-emerald-700">✓ Modèle enregistré — retrouvez-le dans « 📑 Modèles » à gauche.</p>}
       <div className="flex flex-wrap gap-2 pt-1">
         <button
           type="button"
@@ -1048,6 +1163,15 @@ function NouveauMessage({ commeAgentId, brouillonInitial, onApercuChange, onAnnu
             🗑 Supprimer le brouillon
           </button>
         )}
+        <button
+          type="button"
+          onClick={enregistrerCommeModele}
+          disabled={modeleEnCours || (!objet.trim() && !corps.trim())}
+          title="Réutilisable ensuite pour n'importe quel destinataire (voir « 📑 Modèles » à gauche)"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-sm font-medium px-4 py-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 disabled:opacity-40"
+        >
+          {modeleEnCours ? "Enregistrement…" : "📑 Enregistrer comme modèle"}
+        </button>
         <button type="button" onClick={onAnnuler} className="text-sm text-slate-500 hover:underline">
           Annuler
         </button>

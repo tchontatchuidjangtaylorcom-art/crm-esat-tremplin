@@ -5,6 +5,7 @@
 // changer l'e-mail ou le mot de passe (une session laissée ouverte ne suffit
 // pas à prendre le contrôle du compte).
 import bcrypt from "bcryptjs";
+import { nanoid } from "nanoid";
 import db from "./db.js";
 import { definirMotDePasse, trouverUtilisateurParEmail } from "./auth.js";
 
@@ -66,6 +67,36 @@ export function enregistrerRoutesMonCompte(app, { exigerAuth }) {
     u.signaturePersonnelle = texte || null;
     await db.write();
     res.json({ ok: true, signaturePersonnelle: u.signaturePersonnelle });
+  });
+
+  // Modèles de mail personnels : un texte (objet + corps) que l'agent
+  // réutilise pour plusieurs prospects différents, à l'inverse d'un brouillon
+  // (lié à une seule fiche, voir entreprise.brouillons). Propre à chaque
+  // compte — jamais partagé entre agents, contrairement aux "Modèles de
+  // mails" du menu du haut (gabarits communs gérés par l'administrateur).
+  app.get("/api/moi/modeles", exigerAuth, (req, res) => {
+    res.json(req.utilisateur.modeles || []);
+  });
+
+  app.post("/api/moi/modeles", exigerAuth, async (req, res) => {
+    const u = req.utilisateur;
+    const nom = String(req.body.nom || "").trim().slice(0, 80);
+    const objet = String(req.body.objet || "").trim();
+    const corps = String(req.body.corps || "").trim();
+    if (!nom) return res.status(400).json({ error: "Donnez un nom à ce modèle." });
+    if (!objet && !corps) return res.status(400).json({ error: "Le modèle est vide." });
+    u.modeles = Array.isArray(u.modeles) ? u.modeles : [];
+    const modele = { id: nanoid(), nom, objet, corps, date: new Date().toISOString() };
+    u.modeles.unshift(modele);
+    await db.write();
+    res.status(201).json(modele);
+  });
+
+  app.delete("/api/moi/modeles/:id", exigerAuth, async (req, res) => {
+    const u = req.utilisateur;
+    u.modeles = (u.modeles || []).filter((m) => m.id !== req.params.id);
+    await db.write();
+    res.json({ ok: true });
   });
 
   app.post("/api/moi/mot-de-passe", exigerAuth, async (req, res) => {
