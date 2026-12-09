@@ -3869,6 +3869,22 @@ function construireMiseEnPageOfficielle({ entreprise, corps, espaceEntreprise, m
 // réutilise telle quelle dès qu'il en a trouvé une pour l'adresse tapée.
 async function traiterEnvoiMail(req, res) {
   const entreprise = req.entreprise;
+  // Qui peut ENVOYER un mail sur cette fiche : l'agent assigné, son binôme,
+  // son superviseur, un administrateur — ou tout le monde si personne n'est
+  // assigné. Un manager qui ne fait que VOIR la fiche grâce à la visibilité
+  // d'équipe (voir estVisibleParEquipe) n'est volontairement PAS inclus ici :
+  // s'il veut répondre à la place de l'agent, il doit se faire ajouter comme
+  // binôme (geste visible, tracé sur la fiche) plutôt que d'écrire au client
+  // en silence sans que l'agent titulaire ne le sache.
+  const u = req.utilisateur;
+  if (!estAdmin(u) && entreprise.assigneA && entreprise.assigneA !== u.id && entreprise.binomeId !== u.id && entreprise.superviseurId !== u.id) {
+    const agent = nomUtilisateur(entreprise.assigneA);
+    return res.status(403).json({
+      error: `Cette fiche est suivie par ${
+        agent || "un autre agent"
+      } : demandez-lui de vous ajouter comme binôme pour pouvoir envoyer un mail sur ce dossier, ou passez par un administrateur.`,
+    });
+  }
   // La synthèse PDF de contribution n'a de sens que dans l'espace OETH. La
   // mise en page officielle existe aussi pour CEE (voir emailOfficiel.js,
   // genererEmailOfficielHtmlCee) mais avec un bandeau/mentions différents :
@@ -4109,11 +4125,12 @@ app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (re
   }
   const fiche = trouverFicheExpediteur(destinataire);
   if (fiche && db.data.entreprises.includes(fiche)) {
-    // Fiche existante mais sans agent (ni équipe qui la rendrait visible) :
-    // premier arrivé, premier servi — l'agent qui envoie se l'attribue à
-    // l'instant, plutôt que de rester bloqué sur une fiche que personne ne
-    // suit. Seule une fiche DÉJÀ prise par quelqu'un d'autre reste protégée.
-    if (!fiche.assigneA && !estVisiblePar(fiche, req.utilisateur)) {
+    // Fiche existante mais sans agent : premier arrivé, premier servi — elle
+    // devient celle de l'agent qui vient d'écrire, plutôt que de rester
+    // bloquée sur un prospect que personne ne suit. Si elle appartient déjà
+    // à quelqu'un d'autre, c'est traiterEnvoiMail ci-dessous qui bloque
+    // l'envoi (même règle que pour un mail composé depuis la fiche ouverte).
+    if (!fiche.assigneA) {
       fiche.assigneA = req.utilisateur.id;
       fiche.assignationVue = true;
       fiche.dateAssignation = new Date().toISOString();
@@ -4125,16 +4142,6 @@ app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (re
         texte: `Fiche attribuée automatiquement à ${
           req.utilisateur.prenom || req.utilisateur.email
         } suite à l'envoi d'un mail depuis la Boîte mail (adresse sans agent).`,
-      });
-    } else if (!estVisiblePar(fiche, req.utilisateur)) {
-      // Nomme l'agent déjà en charge (plutôt qu'un message muet) : il sait
-      // ainsi à qui demander d'être ajouté comme binôme sur cette fiche (voir
-      // POST .../binome) au lieu de rester bloqué sans savoir pourquoi.
-      const agent = nomUtilisateur(fiche.assigneA);
-      return res.status(403).json({
-        error: `Cette adresse appartient déjà à la fiche « ${fiche.nom} », suivie par ${
-          agent || "un autre agent"
-        }. Demandez-lui de vous ajouter comme binôme sur cette fiche, ou passez par un administrateur.`,
       });
     }
     req.entreprise = fiche;
