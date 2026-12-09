@@ -398,6 +398,19 @@ export function mailPersonnel(utilisateur) {
   return utilisateur?.mail || undefined;
 }
 
+// Boîte à utiliser pour un envoi donné : la boîte personnelle si l'agent l'a
+// explicitement choisie (`depuis === "personnelle"`) OU si l'admin l'a
+// marquée « toujours » pour ce compte (voir définirMailPersonnel) — dans ce
+// second cas, même un envoi vers une adresse encore inconnue (sans fiche
+// reliée, voir POST /api/boite-mail/envoyer dans index.js, qui ne propose
+// aujourd'hui aucun choix `depuis`) utilise quand même sa boîte propre, pour
+// qu'un compte au domaine d'envoi vérifié à part (SPF/DKIM) ne reparte
+// jamais par erreur sur la boîte générale d'une autre équipe.
+export function mailPersoPourEnvoi(utilisateur, depuis) {
+  if (utilisateur?.mail?.toujours) return mailPersonnel(utilisateur);
+  return depuis === "personnelle" ? mailPersonnel(utilisateur) : null;
+}
+
 // Vrai seulement si le compte a sa PROPRE boîte IMAP distincte (hôte ou
 // identifiant renseigné) — comme equipeABoitePropre dans equipes.js, sert à
 // savoir si cette boîte doit être relevée séparément (voir
@@ -431,6 +444,14 @@ export async function definirMailPersonnel(utilisateurId, m) {
       password: String(m.password || "").trim() || avant.password || null,
       from: String(m.from || "").trim() || avant.from || null,
       replyTo: String(m.replyTo || "").trim() || avant.replyTo || null,
+      // Toujours utiliser CETTE boîte, même sans fiche reliée (adresse
+      // inconnue depuis la Boîte mail) — voir mailPersoImpose ci-dessous.
+      // Demande du fondateur (2026-12-09) : un compte dont le domaine
+      // d'envoi est vérifié (SPF/DKIM) à part (ex. Massi, .org) ne doit
+      // jamais pouvoir repartir sur la boîte générale d'une autre équipe
+      // (ex. .fr, réservée à un autre manager) par simple oubli de
+      // sélectionner « Ma boîte personnelle ».
+      toujours: Boolean(m.toujours),
     };
   }
   await db.write();

@@ -104,6 +104,7 @@ import {
   exigerSuperAdmin,
   estAdmin,
   mailPersonnel,
+  mailPersoPourEnvoi,
   utilisateurABoitePropre,
   definirMailPersonnel,
 } from "./auth.js";
@@ -112,7 +113,7 @@ import { enregistrerBattement, calculerKpiAgent, calculerKpiEquipe, alertesAbsen
 import { reparerChampsContact, estNumeroTelephone } from "./telephone.js";
 import { territoireDe, territoireValide, nomTerritoire } from "./territoires.js";
 import { installerEspaces, espaceDe, aAccesEspace, espaceCourant, espaceDeRequete, listeEspaces, mailDeEspace, espaceABoitePropre } from "./espaces.js";
-import { installerEquipes, estManager, estVisibleParEquipe, equipeDeCreation, listeEquipes, equipeParId, equipeABoitePropre, mailDeFiche, classerFicheMailEquipe } from "./equipes.js";
+import { installerEquipes, estManager, estVisibleParEquipe, equipeDeCreation, listeEquipes, equipeParId, equipeABoitePropre, mailDeFiche, mailDeEquipe, classerFicheMailEquipe } from "./equipes.js";
 import { verifierProcedureCollective } from "./bodacc.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -4053,8 +4054,8 @@ async function traiterEnvoiMail(req, res) {
   // Hors OETH (espace CEE) : nom confirmé par le partenaire le 2026-10-27
   // (voir scriptVente.js, SECTIONS_CEE), celui utilisé par les agents au
   // téléphone sur ce dossier.
-  const mailPerso = depuis === "personnelle" ? mailPersonnel(req.utilisateur) : null;
-  if (depuis === "personnelle" && !mailPerso) {
+  const mailPerso = mailPersoPourEnvoi(req.utilisateur, depuis);
+  if (depuis === "personnelle" && !mailPersonnel(req.utilisateur)) {
     return res.status(400).json({
       error: "Aucune boîte mail personnelle n'est configurée pour votre compte — demandez à un administrateur de la configurer (page « Gestion des accès »).",
     });
@@ -4242,7 +4243,15 @@ app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (re
   const piecesJointesEnvoi = (req.files || []).map((f) => ({ filename: f.originalname, content: f.buffer, contentType: f.mimetype }));
   const piecesJointes = (req.files || []).map((f) => ({ nom: f.originalname, taille: f.size }));
   const espace = espaceDeRequete(req);
-  const mailEnvoi = mailDeEspace(espace);
+  // Aucune fiche connue pour cette adresse (voir plus haut) : pas de
+  // `mailDeFiche` possible ici (rien à rattacher), mais l'envoi doit quand
+  // même passer par la boîte de l'AGENT qui écrit avant de retomber sur la
+  // boîte partagée de l'espace — sinon un compte dont la boîte propre
+  // (personnelle ou d'équipe) est justement là pour ne JAMAIS utiliser la
+  // boîte générale d'une autre équipe (domaine d'envoi vérifié à part,
+  // SPF/DKIM) la contournerait dès qu'il écrit à un contact encore inconnu
+  // du CRM — voir mailPersoPourEnvoi, auth.js.
+  const mailEnvoi = mailPersoPourEnvoi(req.utilisateur, "generale") || mailDeEquipe(req.utilisateur.equipeId) || mailDeEspace(espace);
   const nomExpediteur = espace === "oeth" ? "Pôle OETH / AGEFIPH" : espace === "cee" ? "Eco Smart France" : "CRM";
 
   try {
@@ -4293,7 +4302,7 @@ app.post("/api/entreprises/:id/emails/apercu", exigerAuth, chargerEntrepriseAuto
   }
   const { corps, depuis = "generale" } = req.body;
   if (!corps?.trim()) return res.status(400).json({ error: "Texte du message requis pour l'aperçu." });
-  const mailPerso = depuis === "personnelle" ? mailPersonnel(req.utilisateur) : null;
+  const mailPerso = mailPersoPourEnvoi(req.utilisateur, depuis);
   const mailEnvoi = mailPerso || mailDeFiche(entreprise);
   const { html, rendezVous, dossier } = construireMiseEnPageOfficielle({ entreprise, corps, espaceEntreprise, mailEnvoi, joindrePdf: false });
   if (rendezVous?.cree || dossier?.cree) await db.write();

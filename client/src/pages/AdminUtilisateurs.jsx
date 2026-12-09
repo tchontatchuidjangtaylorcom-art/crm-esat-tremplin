@@ -6,7 +6,7 @@ import { useAuth } from "../AuthContext.jsx";
 import EspacesCompte from "../components/EspacesCompte.jsx";
 import EquipeCompte from "../components/EquipeCompte.jsx";
 
-const CHAMPS_MAIL_VIDES = { smtpHost: "", smtpPort: "", imapHost: "", imapPort: "", user: "", password: "", from: "", replyTo: "" };
+const CHAMPS_MAIL_VIDES = { smtpHost: "", smtpPort: "", imapHost: "", imapPort: "", user: "", password: "", from: "", replyTo: "", toujours: false };
 
 const LIBELLES_STATUT = {
   en_attente: { label: "En attente", classe: "bg-amber-100 text-amber-700 border-amber-300" },
@@ -249,6 +249,7 @@ export default function AdminUtilisateurs() {
         smtpPort: u.mail?.smtpPort ? String(u.mail.smtpPort) : "",
         imapHost: u.mail?.imapHost || "",
         imapPort: u.mail?.imapPort ? String(u.mail.imapPort) : "",
+        toujours: Boolean(u.mail?.toujours),
         // Le mot de passe n'est jamais renvoyé par l'API — laissé vide ici,
         // un champ vide à l'enregistrement garde celui déjà enregistré.
       },
@@ -273,6 +274,7 @@ export default function AdminUtilisateurs() {
         password: c.password,
         from: c.from.trim(),
         replyTo: c.replyTo.trim(),
+        toujours: c.toujours,
       });
       setMailOuvert(null);
       charger();
@@ -994,6 +996,19 @@ export default function AdminUtilisateurs() {
                             />
                           </label>
                         </div>
+                        <label className="flex items-start gap-2 mt-3 text-xs text-slate-600 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={mailOuvert.champs.toujours}
+                            onChange={(e) => setMailOuvert((m) => ({ ...m, champs: { ...m.champs, toujours: e.target.checked } }))}
+                            className="mt-0.5 rounded border-slate-300"
+                          />
+                          <span>
+                            Toujours utiliser cette boîte pour ses envois — même vers une adresse encore inconnue du CRM (pas de fiche
+                            reliée). À cocher pour un compte dont le domaine d'envoi est vérifié à part (SPF/DKIM) : il ne pourra alors
+                            plus jamais repartir, même par erreur, sur la boîte générale d'une autre équipe.
+                          </span>
+                        </label>
                         {erreurMail && <p className="text-xs text-red-600 dark:text-red-400 mt-2">{erreurMail}</p>}
                         <div className="flex items-center gap-3 mt-3">
                           <button
