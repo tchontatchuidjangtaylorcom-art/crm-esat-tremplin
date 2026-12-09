@@ -219,6 +219,11 @@ export const api = {
       body: JSON.stringify({ utilisateurId: utilisateurId || null }),
     }).then(handle),
 
+  // Self-service : l'agent connecté se voit proposer les vagues encore
+  // disponibles et peut s'en attribuer une en un clic (voir VaguesDisponibles.jsx).
+  listLotsDisponibles: () => fetch(`${BASE}/lots/disponibles`).then(handle),
+  sAssignerLot: (lot) => fetch(`${BASE}/lots/${encodeURIComponent(lot)}/sassigner`, { method: "POST" }).then(handle),
+
   signalerTelephoneInvalide: (id) =>
     fetch(`${BASE}/entreprises/${id}/telephone-invalide`, { method: "POST" }).then(handle),
 

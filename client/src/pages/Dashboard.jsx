@@ -11,6 +11,7 @@ import DialerPanel from "../components/DialerPanel.jsx";
 import UserMenu from "../components/UserMenu.jsx";
 import Sidebar from "../components/Sidebar.jsx";
 import DemandeLeads from "../components/DemandeLeads.jsx";
+import VaguesDisponibles from "../components/VaguesDisponibles.jsx";
 import RendreLeads from "../components/RendreLeads.jsx";
 import SelecteurTerritoire from "../components/SelecteurTerritoire.jsx";
 import { territoireDe } from "../territoires.js";
@@ -660,6 +661,11 @@ export default function Dashboard() {
         pourAgent={commeAgentId ? agentSupervise : null}
         onVoirNouveaux={voirNouveaux}
       />
+
+      {/* Self-service uniquement (jamais en Mode Manager) : la route serveur
+          attribue toujours à l'utilisateur connecté, donc l'afficher ici
+          attribuerait la vague à l'admin au lieu de l'agent consulté. */}
+      {!commeAgentId && <VaguesDisponibles onMaj={charger} />}
 
       {/* Symétrique de la demande ci-dessus : un agent indisponible rend ses
           fiches non traitées plutôt que de les garder sans y toucher. */}

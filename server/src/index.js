@@ -1377,6 +1377,24 @@ app.get("/api/lots", exigerAuth, (req, res) => {
   res.json([...lots].sort());
 });
 
+// Vagues encore disponibles, pour que l'agent connecté s'en attribue une en
+// un clic (voir POST .../sassigner ci-dessous) — contrairement à "Demander
+// des fiches" (tirage aléatoire filtré par secteur/taille/territoire), ici
+// l'agent choisit directement une vague précise déjà constituée (import
+// groupé, ex. une liste achetée ciblée). Expose volontiers des fiches SANS
+// agent que l'agent ne verrait pas autrement (voir estVisiblePar) : c'est le
+// but recherché, pas une fuite.
+app.get("/api/lots/disponibles", exigerAuth, (req, res) => {
+  const espace = espaceDeRequete(req);
+  const compteurs = new Map();
+  for (const e of db.data.entreprises) {
+    if (e.assigneA || !e.lot || espaceDe(e) !== espace) continue;
+    compteurs.set(e.lot, (compteurs.get(e.lot) || 0) + 1);
+  }
+  const vagues = [...compteurs.entries()].map(([lot, total]) => ({ lot, total })).sort((a, b) => b.total - a.total);
+  res.json(vagues);
+});
+
 // Crée un lead qualifié à partir d'un SIREN : déduplication (actifs + archivés),
 // enrichissement INSEE, classification public/privé, et purge immédiate en
 // archives si l'entreprise est déjà radiée. Réutilisée par la recherche unitaire
@@ -3168,6 +3186,30 @@ app.post("/api/lots/:lot/assigner", exigerAdmin, async (req, res) => {
   await db.write();
   res.json({ lot, nbAssignees: cibles.length, entreprises: cibles.map(enrichir) });
   rechercherNumerosAttribues(utilisateurId, cibles);
+});
+
+// Self-service, symétrique de GET .../disponibles ci-dessus : l'agent
+// connecté s'attribue en un clic TOUTES les fiches encore libres d'une vague
+// — premier arrivé, premier servi. Contrairement à /api/lots/:lot/assigner
+// (admin, redistribue même les fiches déjà prises par quelqu'un d'autre),
+// celle-ci ne touche jamais une fiche déjà assignée : si une autre agent a
+// pris la vague entre-temps, elle ne contient simplement plus rien à prendre.
+app.post("/api/lots/:lot/sassigner", exigerAuth, async (req, res) => {
+  const lot = req.params.lot;
+  const espace = espaceDeRequete(req);
+  const cibles = db.data.entreprises.filter((e) => e.lot === lot && espaceDe(e) === espace && !e.assigneA);
+  if (cibles.length === 0) {
+    return res.status(409).json({ error: "Cette vague n'a plus de fiche disponible — quelqu'un vient sans doute de la prendre." });
+  }
+  const maintenant = new Date().toISOString();
+  for (const e of cibles) {
+    e.assigneA = req.utilisateur.id;
+    e.assignationVue = true;
+    e.dateAssignation = maintenant;
+  }
+  await db.write();
+  res.json({ lot, nbAssignees: cibles.length });
+  rechercherNumerosAttribues(req.utilisateur.id, cibles);
 });
 
 // Enregistre une nouvelle issue d'appel (module AGIR) et met à jour le statut
