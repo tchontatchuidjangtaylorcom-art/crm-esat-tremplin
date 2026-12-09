@@ -4675,6 +4675,14 @@ app.get("/api/presence/equipe", exigerAuth, (req, res) => {
 // saturer la mémoire du conteneur Render.
 let releveEnCours = false;
 
+// Verrou SÉPARÉ du précédent pour le diagnostic équipe ci-dessous : lui ne
+// range jamais de nouveau mail (juste une relecture + réattribution de
+// equipeId sur des fiches déjà connues), donc aucune raison de partager le
+// verrou de la relève automatique (qui tourne toutes les 60 s) — sinon ce
+// diagnostic, déclenché à la main, perd presque toujours la course contre
+// elle et semble bloqué indéfiniment (409 en boucle).
+let diagnosticEquipeEnCours = false;
+
 // Boîte partagée par défaut, puis une boîte séparée pour chaque espace ayant
 // sa PROPRE boîte IMAP distincte (voir espaces.js, espaceABoitePropre — ex :
 // domaine CEE dédié), chaque équipe ayant sa PROPRE boîte IMAP distincte (voir
@@ -4810,8 +4818,8 @@ app.post("/api/equipes/:id/diagnostiquer-mails", exigerAdmin, async (req, res) =
   if (!equipeABoitePropre(equipe)) {
     return res.status(400).json({ error: "Cette équipe n'a pas sa propre boîte mail — rien à diagnostiquer ici." });
   }
-  if (releveEnCours) return res.status(409).json({ error: "Une relève est déjà en cours, réessayez dans une minute." });
-  releveEnCours = true;
+  if (diagnosticEquipeEnCours) return res.status(409).json({ error: "Un diagnostic est déjà en cours, réessayez dans une minute." });
+  diagnosticEquipeEnCours = true;
   const depuis = new Date();
   depuis.setMonth(depuis.getMonth() - 3);
   const compteurs = { visible: 0, orpheline: 0, autre_equipe: 0, archivee: 0, sans_fiche: 0 };
@@ -4846,7 +4854,7 @@ app.post("/api/equipes/:id/diagnostiquer-mails", exigerAdmin, async (req, res) =
     );
     await db.write();
   } finally {
-    releveEnCours = false;
+    diagnosticEquipeEnCours = false;
   }
   res.json({ equipeId: equipe.id, equipeNom: equipe.nom, compteurs, fichesAttribuees, fichesAutreEquipe });
 });
