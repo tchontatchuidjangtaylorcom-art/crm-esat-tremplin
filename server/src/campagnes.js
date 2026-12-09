@@ -36,8 +36,17 @@ import { espaceDe, espaceDeRequete } from "./espaces.js";
 // (2026-11-30) : donner à un manager la main sur ses propres campagnes, sans
 // jamais lui ouvrir les autres équipes ni les réglages globaux (plafond
 // quotidien, réservé à exigerSuperAdmin).
-function managerOuSuperAdmin(utilisateur) {
-  return utilisateur?.role === "super_admin" || Boolean(estManager(utilisateur) && utilisateur.equipeId);
+//
+// Étendu à TOUT compte (2026-12-09, demande du fondateur) : un agent sans
+// équipe peut lui aussi composer et lancer sa propre campagne, cantonnée
+// cette fois à ses PROPRES fiches assignées (assigneA), exactement comme un
+// manager est cantonné à son équipe — jamais les deux à la fois, jamais une
+// valeur prise dans le corps envoyé par le client. Un super-admin reste seul
+// à cibler sans aucune restriction.
+function filtreScopePourUtilisateur(utilisateur) {
+  if (utilisateur.role === "super_admin") return {};
+  if (estManager(utilisateur) && utilisateur.equipeId) return { equipeId: utilisateur.equipeId };
+  return { assigneA: utilisateur.id };
 }
 
 // Contenu 100 % OETH (signature « Pôle OETH / AGEFIPH », modèle officiel
@@ -248,9 +257,13 @@ export function fichesSelon(filtres = {}) {
     if (filtres.lot && e.lot !== filtres.lot) return false;
     if (filtres.collecteur && determinerCollecteur(e) !== filtres.collecteur) return false;
     // Un manager (pas super-admin) ne cible jamais que les fiches de sa
-    // propre équipe — voir managerOuSuperAdmin ci-dessous, jamais laissé au
-    // client comme filtres.espace.
+    // propre équipe — voir filtreScopePourUtilisateur ci-dessous, jamais
+    // laissé au client comme filtres.espace.
     if (filtres.equipeId && e.equipeId !== filtres.equipeId) return false;
+    // Un compte sans équipe (agent, ou manager sans équipe) ne cible jamais
+    // que ses PROPRES fiches assignées — même principe, voir
+    // filtreScopePourUtilisateur.
+    if (filtres.assigneA && e.assigneA !== filtres.assigneA) return false;
     return !taille || dansTaille(e, taille);
   });
 }
@@ -488,6 +501,10 @@ function resumer(c) {
     // pour une campagne visible seulement par l'admin/super-admin, comme
     // aujourd'hui.
     equipeId: c.equipeId || null,
+    // Compte concerné quand la campagne n'est pas d'équipe (voir
+    // GET /api/mes-campagnes plus bas) — null pour une campagne d'équipe ou
+    // super-admin, comme équipeId ci-dessus.
+    assigneA: c.assigneA || null,
     dateCreation: c.dateCreation,
     dateFin: c.dateFin || null,
     total: c.total,
@@ -551,18 +568,16 @@ export function enregistrerRoutesCampagnes(app, { exigerSuperAdmin, exigerAuth }
   });
 
   app.post("/api/campagnes/apercu", exigerAuth, (req, res) => {
-    if (!managerOuSuperAdmin(req.utilisateur)) {
-      return res.status(403).json({ error: "Réservé aux super-administrateurs et aux managers d'équipe." });
-    }
     // Espace toujours fixé ici depuis la requête, jamais depuis le corps
     // envoyé par le client (voir fichesSelon) : un aperçu ne doit jamais
     // compter des fiches d'un autre espace que celui actuellement affiché.
-    // Un manager (pas super-admin) ne prévisualise jamais que les fiches de
-    // SA PROPRE équipe (equipeId tiré de req.utilisateur, jamais du client).
+    // Portée (équipe, ou à défaut ses propres fiches) toujours calculée
+    // depuis le compte connecté, jamais depuis le client — voir
+    // filtreScopePourUtilisateur.
     const filtres = {
       ...(req.body.filtres || {}),
       espace: espaceDeRequete(req),
-      ...(req.utilisateur.role !== "super_admin" ? { equipeId: req.utilisateur.equipeId } : {}),
+      ...filtreScopePourUtilisateur(req.utilisateur),
     };
     const { cibles, exclusions } = ciblesPour(filtres);
     const etat = etatEnvoi();
@@ -575,20 +590,21 @@ export function enregistrerRoutesCampagnes(app, { exigerSuperAdmin, exigerAuth }
   });
 
   app.post("/api/campagnes/test", exigerAuth, async (req, res) => {
-    if (!managerOuSuperAdmin(req.utilisateur)) {
-      return res.status(403).json({ error: "Réservé aux super-administrateurs et aux managers d'équipe." });
-    }
     const { objet, corps, formatOfficiel = true, entrepriseId } = req.body;
     if (!objet?.trim() || !corps?.trim()) return res.status(400).json({ error: "Objet et texte requis." });
     // Aperçu réel sur une fiche de la cible (ou une fiche fictive), envoyé au
-    // destinataire connecté — rien n'est noté sur la fiche. Un manager ne
-    // peut piocher que dans sa propre équipe (defense in depth : l'envoi ne
-    // part de toute façon qu'à sa propre adresse).
+    // destinataire connecté — rien n'est noté sur la fiche. Portée identique
+    // à la cible réelle (sa propre équipe, ou à défaut ses propres fiches
+    // assignées) : defense in depth, l'envoi ne part de toute façon qu'à sa
+    // propre adresse.
     const vraie =
       entrepriseId &&
-      db.data.entreprises.find(
-        (e) => e.id === entrepriseId && (req.utilisateur.role === "super_admin" || e.equipeId === req.utilisateur.equipeId)
-      );
+      db.data.entreprises.find((e) => {
+        if (e.id !== entrepriseId) return false;
+        if (req.utilisateur.role === "super_admin") return true;
+        if (estManager(req.utilisateur) && req.utilisateur.equipeId) return e.equipeId === req.utilisateur.equipeId;
+        return e.assigneA === req.utilisateur.id;
+      });
     const entreprise = vraie ? JSON.parse(JSON.stringify(vraie)) : { id: "apercu", nom: "Entreprise Exemple", effectif: 80, contact: {} };
     try {
       await envoyerA({ id: "test", nom: "TEST", objet: `[TEST] ${objet}`, corps, formatOfficiel, creePar: req.utilisateur.id }, entreprise, req.utilisateur.email);
@@ -599,10 +615,6 @@ export function enregistrerRoutesCampagnes(app, { exigerSuperAdmin, exigerAuth }
   });
 
   app.post("/api/campagnes", exigerAuth, async (req, res) => {
-    if (!managerOuSuperAdmin(req.utilisateur)) {
-      return res.status(403).json({ error: "Réservé aux super-administrateurs et aux managers d'équipe." });
-    }
-    const estManagerSeul = req.utilisateur.role !== "super_admin";
     const { nom, objet, corps, formatOfficiel = true, filtres: filtresRecus = {} } = req.body;
     if (!String(nom || "").trim()) return res.status(400).json({ error: "Donnez un nom à la campagne." });
     if (!objet?.trim() || !corps?.trim()) return res.status(400).json({ error: "Objet et texte du mail requis." });
@@ -612,26 +624,26 @@ export function enregistrerRoutesCampagnes(app, { exigerSuperAdmin, exigerAuth }
     // une fiche OETH, et inversement — voir aussi le filet de sécurité au
     // moment de l'envoi dans passageCampagnes ci-dessus.
     const espace = espaceDeRequete(req);
-    const filtres = {
-      ...filtresRecus,
-      espace,
-      // Un manager ne cible jamais que les fiches de SA PROPRE équipe
-      // (equipeId tiré de req.utilisateur, jamais d'un paramètre client) —
-      // même principe que /api/campagnes/apercu ci-dessus.
-      ...(estManagerSeul ? { equipeId: req.utilisateur.equipeId } : {}),
-    };
+    // Portée (équipe, ou à défaut ses propres fiches) toujours calculée
+    // depuis le compte connecté, jamais depuis un paramètre client — même
+    // principe que /api/campagnes/apercu ci-dessus.
+    const scope = filtreScopePourUtilisateur(req.utilisateur);
+    const filtres = { ...filtresRecus, espace, ...scope };
     const { cibles } = ciblesPour(filtres);
     if (!cibles.length) return res.status(400).json({ error: "Aucune fiche ne correspond à ces critères." });
     // Équipe concernée : toujours la sienne pour un manager (jamais une
     // valeur du corps de la requête, contrairement à un super-admin, pour qui
     // elle reste optionnelle et ne sert qu'à la visibilité en lecture seule
     // du manager de cette équipe — sans effet sur qui la reçoit, voir
-    // envoyerA/EXPEDITEUR_CAMPAGNES).
-    const equipeId = estManagerSeul
-      ? req.utilisateur.equipeId
-      : req.body.equipeId
-      ? equipeParId(req.body.equipeId)?.id || null
-      : null;
+    // envoyerA/EXPEDITEUR_CAMPAGNES). `assigneA` : même principe, mais pour
+    // un compte sans équipe (agent) — voir GET /api/mes-campagnes plus bas.
+    const equipeId =
+      req.utilisateur.role === "super_admin"
+        ? req.body.equipeId
+          ? equipeParId(req.body.equipeId)?.id || null
+          : null
+        : scope.equipeId || null;
+    const assigneA = scope.assigneA || null;
     const campagne = {
       id: nanoid(),
       nom: String(nom).trim().slice(0, 120),
@@ -642,6 +654,7 @@ export function enregistrerRoutesCampagnes(app, { exigerSuperAdmin, exigerAuth }
       formatOfficiel: Boolean(formatOfficiel),
       filtres,
       equipeId,
+      assigneA,
       creePar: req.utilisateur.id,
       dateCreation: new Date().toISOString(),
       total: cibles.length,
@@ -678,15 +691,38 @@ export function enregistrerRoutesCampagnes(app, { exigerSuperAdmin, exigerAuth }
     });
   });
 
+  // Lecture seule, personnelle : les campagnes que CE compte a lui-même
+  // lancées sur SES PROPRES fiches assignées (assigneA tiré de
+  // req.utilisateur, jamais d'un paramètre client) — accessible à tout
+  // compte valide, contrairement à /api/mon-equipe/campagnes ci-dessus,
+  // réservé aux managers d'équipe. Demande du fondateur (2026-12-09) :
+  // chaque agent peut composer et lancer sa propre campagne, cantonnée à ses
+  // fiches assignées, sans attendre d'être promu manager.
+  app.get("/api/mes-campagnes", exigerAuth, (req, res) => {
+    const d = donnees();
+    res.json({
+      campagnes: d.campagnes
+        .filter((c) => c.assigneA === req.utilisateur.id)
+        .slice()
+        .reverse()
+        .map(resumer),
+      etat: etatEnvoi(),
+      statutsCiblables: STATUTS_CIBLABLES,
+      statutsParDefaut: STATUTS_PAR_DEFAUT,
+    });
+  });
+
   app.post("/api/campagnes/:id/:action", exigerAuth, async (req, res) => {
-    if (!managerOuSuperAdmin(req.utilisateur)) {
-      return res.status(403).json({ error: "Réservé aux super-administrateurs et aux managers d'équipe." });
-    }
     const c = donnees().campagnes.find((x) => x.id === req.params.id);
     if (!c) return res.status(404).json({ error: "Campagne introuvable." });
-    // Un manager ne peut agir que sur une campagne de SA PROPRE équipe.
-    if (req.utilisateur.role !== "super_admin" && c.equipeId !== req.utilisateur.equipeId) {
-      return res.status(403).json({ error: "Réservé aux super-administrateurs et aux managers d'équipe." });
+    // Un manager ne peut agir que sur une campagne de SA PROPRE équipe, et un
+    // agent (ou manager sans équipe) que sur une campagne qui lui appartient.
+    const autorise =
+      req.utilisateur.role === "super_admin" ||
+      (c.equipeId && c.equipeId === req.utilisateur.equipeId) ||
+      (c.assigneA && c.assigneA === req.utilisateur.id);
+    if (!autorise) {
+      return res.status(403).json({ error: "Vous ne pouvez agir que sur vos propres campagnes." });
     }
     const { action } = req.params;
     if (action === "pause" && c.statut === "en_cours") c.statut = "en_pause";

@@ -147,6 +147,19 @@ export default function UserMenu({ theme, onBasculerTheme }) {
         📬 Boîte mail
       </Link>
 
+      {/* Campagnes personnelles : accessible à tout compte, cantonné par le
+          serveur à ses propres fiches assignées (voir MesCampagnes.jsx) —
+          différent de "📨 Campagnes" ci-dessus (super-admin, sans
+          restriction) et de la section du même nom dans "Mon équipe"
+          (manager, cantonnée à toute l'équipe). */}
+      <Link
+        to="/mes-campagnes"
+        title="Envoyer un modèle de mail à vos propres fiches assignées"
+        className="text-sm font-medium text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-600 rounded-full px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition whitespace-nowrap"
+      >
+        📨 Campagne
+      </Link>
+
       {estAcademtrade && (
         <Link
           to="/clients-academtrade"

@@ -343,6 +343,10 @@ export const api = {
   // Lecture seule, pour un manager : campagnes de sa propre équipe (voir
   // server/src/campagnes.js, GET /api/mon-equipe/campagnes).
   getCampagnesMonEquipe: () => fetch(`${BASE}/mon-equipe/campagnes`).then(handle),
+  // Lecture seule, personnelle : mes propres campagnes, cantonnées à mes
+  // fiches assignées (voir server/src/campagnes.js, GET /api/mes-campagnes) —
+  // accessible à tout compte, pas seulement aux managers.
+  getMesCampagnes: () => fetch(`${BASE}/mes-campagnes`).then(handle),
   actionCampagne: (id, action) => fetch(`${BASE}/campagnes/${id}/${action}`, { method: "POST" }).then(handle),
   reglagesCampagnes: (donnees) =>
     fetch(`${BASE}/campagnes-reglages`, {

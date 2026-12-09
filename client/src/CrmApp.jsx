@@ -25,6 +25,7 @@ import MesKpis from "./pages/MesKpis.jsx";
 import KpisEquipe from "./pages/KpisEquipe.jsx";
 import Supervision from "./pages/Supervision.jsx";
 import Campagnes from "./pages/Campagnes.jsx";
+import MesCampagnes from "./pages/MesCampagnes.jsx";
 import BoiteMail from "./pages/BoiteMail.jsx";
 import MonEquipe from "./pages/MonEquipe.jsx";
 import AcademtradeClients from "./pages/AcademtradeClients.jsx";
@@ -177,6 +178,18 @@ export default function CrmApp() {
                 element={
                   <RequireAuth>
                     <BoiteMail />
+                  </RequireAuth>
+                }
+              />
+              {/* Campagnes personnelles, pour tout compte (pas seulement les
+                  managers/admins — voir /campagnes et /mon-equipe) : le
+                  serveur cantonne automatiquement la cible aux fiches de ce
+                  compte (voir server/src/campagnes.js, GET /api/mes-campagnes). */}
+              <Route
+                path="/mes-campagnes"
+                element={
+                  <RequireAuth>
+                    <MesCampagnes />
                   </RequireAuth>
                 }
               />
