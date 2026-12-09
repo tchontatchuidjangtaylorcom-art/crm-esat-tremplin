@@ -220,9 +220,15 @@ export const api = {
     }).then(handle),
 
   // Self-service : l'agent connecté se voit proposer les vagues encore
-  // disponibles et peut s'en attribuer une en un clic (voir VaguesDisponibles.jsx).
+  // disponibles et peut s'en attribuer une en un clic, ou la donner à un
+  // collègue (utilisateurId facultatif — voir VaguesDisponibles.jsx).
   listLotsDisponibles: () => fetch(`${BASE}/lots/disponibles`).then(handle),
-  sAssignerLot: (lot) => fetch(`${BASE}/lots/${encodeURIComponent(lot)}/sassigner`, { method: "POST" }).then(handle),
+  sAssignerLot: (lot, utilisateurId) =>
+    fetch(`${BASE}/lots/${encodeURIComponent(lot)}/sassigner`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ utilisateurId: utilisateurId || null }),
+    }).then(handle),
 
   signalerTelephoneInvalide: (id) =>
     fetch(`${BASE}/entreprises/${id}/telephone-invalide`, { method: "POST" }).then(handle),

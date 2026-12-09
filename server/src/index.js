@@ -3189,27 +3189,35 @@ app.post("/api/lots/:lot/assigner", exigerAdmin, async (req, res) => {
 });
 
 // Self-service, symétrique de GET .../disponibles ci-dessus : l'agent
-// connecté s'attribue en un clic TOUTES les fiches encore libres d'une vague
-// — premier arrivé, premier servi. Contrairement à /api/lots/:lot/assigner
+// connecté attribue en un clic TOUTES les fiches encore libres d'une vague —
+// à lui-même par défaut, ou à un collègue de son choix (voir
+// /api/utilisateurs/collegues, même source que le sélecteur de binôme) —
+// premier arrivé, premier servi. Contrairement à /api/lots/:lot/assigner
 // (admin, redistribue même les fiches déjà prises par quelqu'un d'autre),
 // celle-ci ne touche jamais une fiche déjà assignée : si une autre agent a
 // pris la vague entre-temps, elle ne contient simplement plus rien à prendre.
 app.post("/api/lots/:lot/sassigner", exigerAuth, async (req, res) => {
   const lot = req.params.lot;
   const espace = espaceDeRequete(req);
+  let cible = req.utilisateur;
+  if (req.body.utilisateurId && req.body.utilisateurId !== req.utilisateur.id) {
+    const b = trouverUtilisateurParId(req.body.utilisateurId);
+    if (!b || b.statut !== "valide") return res.status(400).json({ error: "Collègue introuvable ou compte non validé." });
+    cible = b;
+  }
   const cibles = db.data.entreprises.filter((e) => e.lot === lot && espaceDe(e) === espace && !e.assigneA);
   if (cibles.length === 0) {
     return res.status(409).json({ error: "Cette vague n'a plus de fiche disponible — quelqu'un vient sans doute de la prendre." });
   }
   const maintenant = new Date().toISOString();
   for (const e of cibles) {
-    e.assigneA = req.utilisateur.id;
-    e.assignationVue = true;
+    e.assigneA = cible.id;
+    e.assignationVue = cible.id === req.utilisateur.id;
     e.dateAssignation = maintenant;
   }
   await db.write();
-  res.json({ lot, nbAssignees: cibles.length });
-  rechercherNumerosAttribues(req.utilisateur.id, cibles);
+  res.json({ lot, nbAssignees: cibles.length, cibleNom: cible.id === req.utilisateur.id ? null : nomUtilisateur(cible.id) });
+  rechercherNumerosAttribues(cible.id, cibles);
 });
 
 // Enregistre une nouvelle issue d'appel (module AGIR) et met à jour le statut
