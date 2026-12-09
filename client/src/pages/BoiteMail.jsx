@@ -751,6 +751,11 @@ function NouveauMessage({
   const { utilisateur } = useAuth();
   const { estOeth, estCee } = useEspaces();
   const formatOfficielDisponible = estOeth || estCee;
+  // Même choix que dans MessagerieMail.jsx (réponse depuis une fiche déjà
+  // ouverte), mais manquait ici : « Nouveau message » partait toujours sur
+  // la boîte générale sans que l'agent puisse la changer, même avec une
+  // boîte personnelle déjà configurée par un administrateur.
+  const boitePersoDisponible = Boolean(utilisateur?.mail?.configuree);
   const [entreprises, setEntreprises] = useState(null);
   // Modèles de mails partagés (voir server/src/modelesMails.js, panneau
   // "Modèles de mails" côté fiches) et statut de la boîte mail connectée
@@ -1048,6 +1053,26 @@ function NouveauMessage({
         className={champ}
       />
 
+      {boitePersoDisponible && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <span>Depuis</span>
+          <select
+            value={depuis}
+            onChange={(e) => setDepuis(e.target.value)}
+            title="Boîte générale : réponses visibles de toute l'équipe. Boîte personnelle : à partir de cet envoi, les réponses du client arrivent uniquement dans votre boîte."
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+          >
+            <option value="generale">Boîte générale</option>
+            <option value="personnelle">Ma boîte personnelle{utilisateur?.mail?.from ? ` (${utilisateur.mail.from})` : ""}</option>
+          </select>
+          {depuis === "personnelle" && (
+            <span className="text-amber-700 dark:text-amber-400">
+              À partir de cet envoi, les réponses du client arriveront dans votre boîte, plus dans la boîte générale.
+            </span>
+          )}
+        </div>
+      )}
+
       {(modelesMails?.modeles?.length > 0 || modelesPersonnels?.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {estOeth && fiche?.collecteur === "FIPHFP" && (
@@ -1202,6 +1227,7 @@ function NouveauMessage({
                   destinataire: destinataire.trim(),
                   cc: ccTableau(),
                   piecesJointes: fichiers,
+                  depuis,
                 });
               }
               setEnvoye(true);

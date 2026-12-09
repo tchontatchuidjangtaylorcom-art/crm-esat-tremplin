@@ -4240,18 +4240,25 @@ app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (re
   }
   if (cc.length > 5) return res.status(400).json({ error: "5 adresses en copie au maximum." });
 
+  const depuis = corpsRequete.depuis === "personnelle" ? "personnelle" : "generale";
+  if (depuis === "personnelle" && !mailPersonnel(req.utilisateur)) {
+    return res.status(400).json({
+      error: "Aucune boîte mail personnelle n'est configurée pour votre compte — demandez à un administrateur de la configurer (page « Gestion des accès »).",
+    });
+  }
+
   const piecesJointesEnvoi = (req.files || []).map((f) => ({ filename: f.originalname, content: f.buffer, contentType: f.mimetype }));
   const piecesJointes = (req.files || []).map((f) => ({ nom: f.originalname, taille: f.size }));
   const espace = espaceDeRequete(req);
   // Aucune fiche connue pour cette adresse (voir plus haut) : pas de
   // `mailDeFiche` possible ici (rien à rattacher), mais l'envoi doit quand
-  // même passer par la boîte de l'AGENT qui écrit avant de retomber sur la
-  // boîte partagée de l'espace — sinon un compte dont la boîte propre
-  // (personnelle ou d'équipe) est justement là pour ne JAMAIS utiliser la
-  // boîte générale d'une autre équipe (domaine d'envoi vérifié à part,
-  // SPF/DKIM) la contournerait dès qu'il écrit à un contact encore inconnu
-  // du CRM — voir mailPersoPourEnvoi, auth.js.
-  const mailEnvoi = mailPersoPourEnvoi(req.utilisateur, "generale") || mailDeEquipe(req.utilisateur.equipeId) || mailDeEspace(espace);
+  // même passer par la boîte choisie par l'agent (ou, à défaut, celle de son
+  // équipe) avant de retomber sur la boîte partagée de l'espace — sinon un
+  // compte dont la boîte propre (personnelle ou d'équipe) est justement là
+  // pour ne JAMAIS utiliser la boîte générale d'une autre équipe (domaine
+  // d'envoi vérifié à part, SPF/DKIM) la contournerait dès qu'il écrit à un
+  // contact encore inconnu du CRM — voir mailPersoPourEnvoi, auth.js.
+  const mailEnvoi = mailPersoPourEnvoi(req.utilisateur, depuis) || mailDeEquipe(req.utilisateur.equipeId) || mailDeEspace(espace);
   const nomExpediteur = espace === "oeth" ? "Pôle OETH / AGEFIPH" : espace === "cee" ? "Eco Smart France" : "CRM";
 
   try {

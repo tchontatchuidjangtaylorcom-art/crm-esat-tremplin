@@ -558,12 +558,13 @@ export const api = {
   // liée (adresse tapée directement) : le serveur relie quand même si
   // l'adresse correspond à une fiche connue (voir trouverFicheExpediteur),
   // sinon le mail part en texte simple et reste « À rattacher ».
-  envoyerMailDepuisBoite: ({ objet, corps, destinataire, cc = [], piecesJointes = [] }) => {
+  envoyerMailDepuisBoite: ({ objet, corps, destinataire, cc = [], piecesJointes = [], depuis = "generale" }) => {
     const donnees = new FormData();
     donnees.append("objet", objet);
     donnees.append("corps", corps);
     donnees.append("destinataire", destinataire || "");
     donnees.append("cc", JSON.stringify(cc));
+    donnees.append("depuis", depuis);
     for (const f of piecesJointes) donnees.append("piecesJointes", f);
     return fetch(`${BASE}/boite-mail/envoyer`, { method: "POST", body: donnees }).then(handle);
   },
