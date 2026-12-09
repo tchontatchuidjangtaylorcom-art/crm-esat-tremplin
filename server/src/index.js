@@ -4094,10 +4094,14 @@ app.post("/api/entreprises/:id/emails/envoyer", exigerAuth, chargerEntrepriseAut
 // sans être passé par la recherche de fiche (voir NouveauMessage côté
 // client) : si elle correspond déjà à une fiche visible par l'agent
 // (voir trouverFicheExpediteur), même traitement complet que ci-dessus
-// (gabarit, PDF, historique…). Sinon le mail part quand même, en texte brut
-// (le gabarit et la synthèse PDF ont besoin d'une fiche réelle), et reste
-// dans « À rattacher » — réservé à l'agent qui vient de l'envoyer (voir
-// peutGererNonRattache, boiteMail.js) pour le relier à une fiche plus tard.
+// (gabarit, PDF, historique…). Si la fiche existe mais n'est assignée à
+// personne, l'agent se l'attribue automatiquement en envoyant (premier
+// arrivé, premier servi) plutôt que de rester bloqué sur un prospect que
+// personne ne suit. Si aucune fiche ne correspond, le mail part quand même,
+// en texte brut (le gabarit et la synthèse PDF ont besoin d'une fiche
+// réelle), et reste dans « À rattacher » — réservé à l'agent qui vient de
+// l'envoyer (voir peutGererNonRattache, boiteMail.js) pour le relier à une
+// fiche plus tard.
 app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (req, res) => {
   const destinataire = String((req.body || {}).destinataire || "").trim();
   if (!EMAIL_VALIDE_MAIL.test(destinataire)) {
@@ -4105,7 +4109,24 @@ app.post("/api/boite-mail/envoyer", exigerAuth, avecPiecesJointesMail, async (re
   }
   const fiche = trouverFicheExpediteur(destinataire);
   if (fiche && db.data.entreprises.includes(fiche)) {
-    if (!estVisiblePar(fiche, req.utilisateur)) {
+    // Fiche existante mais sans agent (ni équipe qui la rendrait visible) :
+    // premier arrivé, premier servi — l'agent qui envoie se l'attribue à
+    // l'instant, plutôt que de rester bloqué sur une fiche que personne ne
+    // suit. Seule une fiche DÉJÀ prise par quelqu'un d'autre reste protégée.
+    if (!fiche.assigneA && !estVisiblePar(fiche, req.utilisateur)) {
+      fiche.assigneA = req.utilisateur.id;
+      fiche.assignationVue = true;
+      fiche.dateAssignation = new Date().toISOString();
+      fiche.commentaires = Array.isArray(fiche.commentaires) ? fiche.commentaires : [];
+      fiche.commentaires.unshift({
+        id: nanoid(),
+        date: new Date().toISOString(),
+        auteur: "Système",
+        texte: `Fiche attribuée automatiquement à ${
+          req.utilisateur.prenom || req.utilisateur.email
+        } suite à l'envoi d'un mail depuis la Boîte mail (adresse sans agent).`,
+      });
+    } else if (!estVisiblePar(fiche, req.utilisateur)) {
       // Nomme l'agent déjà en charge (plutôt qu'un message muet) : il sait
       // ainsi à qui demander d'être ajouté comme binôme sur cette fiche (voir
       // POST .../binome) au lieu de rester bloqué sans savoir pourquoi.
