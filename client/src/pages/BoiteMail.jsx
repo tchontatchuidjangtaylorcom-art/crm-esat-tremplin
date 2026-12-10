@@ -587,6 +587,28 @@ function LectureHtml({ html }) {
   );
 }
 
+// Images collées/intégrées dans le mail (captures d'écran, logos…) — voir
+// GET /api/boite-mail/piece-jointe/:pieceId (boiteMail.js). Avant ça, un
+// mail reçu avec une image inline (`cid:`, jamais résolue côté HTML) ne
+// montrait qu'un repère texte du genre « [image: capture.png] » sans aucun
+// moyen de la voir, le mail.html correspondant étant souvent lui-même absent
+// (taille trop grande une fois l'image encodée, voir limiterHtml).
+function ImagesRecues({ mail }) {
+  const parametres = new URLSearchParams({ mailId: mail.id, ...(mail.entrepriseId ? { entrepriseId: mail.entrepriseId } : {}) });
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {mail.imagesRecues.map((p) => {
+        const src = `/api/boite-mail/piece-jointe/${p.id}?${parametres.toString()}`;
+        return (
+          <a key={p.id} href={src} target="_blank" rel="noreferrer" title={p.nomOriginal}>
+            <img src={src} alt={p.nomOriginal} className="h-28 w-28 object-cover rounded-lg border border-slate-200 dark:border-slate-700" />
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 function Lecture({ mail, admin, onMaj, onSuivi }) {
   return (
     <div>
@@ -613,6 +635,7 @@ function Lecture({ mail, admin, onMaj, onSuivi }) {
       <div className="mt-4 text-sm text-slate-700 dark:text-slate-200 border-t border-slate-100 dark:border-slate-700 pt-4">
         {mail.html ? <LectureHtml html={mail.html} /> : <TexteFormate texte={mail.corps} className="leading-relaxed" />}
       </div>
+      {mail.imagesRecues?.length > 0 && <ImagesRecues mail={mail} />}
       {mail.aRattacher && admin && <Rattacher mail={mail} onMaj={onMaj} />}
       {mail.direction === "recu" && mail.entrepriseId && <Repondre mail={mail} onMaj={onMaj} />}
       {mail.entrepriseId && <SuiviAppelDepuisMail entrepriseId={mail.entrepriseId} onMaj={onSuivi} />}

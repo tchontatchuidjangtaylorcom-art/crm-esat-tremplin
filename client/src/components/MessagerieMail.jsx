@@ -624,6 +624,20 @@ export default function MessagerieMail({ entreprise, onMaj }) {
                 📎 {m.piecesJointes.map((p) => p.nom).join(", ")}
               </p>
             )}
+            {/* Images collées/intégrées dans un mail reçu (captures d'écran, logos…)
+                — voir enregistrerImagesRecues, server/src/piecesJointesMailRecu.js. */}
+            {m.imagesRecues?.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {m.imagesRecues.map((p) => {
+                  const src = `/api/boite-mail/piece-jointe/${p.id}?mailId=${m.id}&entrepriseId=${entreprise.id}`;
+                  return (
+                    <a key={p.id} href={src} target="_blank" rel="noreferrer" title={p.nomOriginal}>
+                      <img src={src} alt={p.nomOriginal} className="h-16 w-16 object-cover rounded-lg border border-slate-200 dark:border-slate-700" />
+                    </a>
+                  );
+                })}
+              </div>
+            )}
           </li>
         ))}
         {emails.length === 0 && (

@@ -27,6 +27,7 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import { nanoid } from "nanoid";
+import { enregistrerImagesRecues } from "./piecesJointesMailRecu.js";
 
 const RESEND_API_URL = "https://api.resend.com/emails";
 
@@ -507,6 +508,10 @@ export async function relaverBoiteMail(onMessage, mailEquipe) {
           // client, affichée en plus riche quand elle existe plutôt que
           // seulement le texte aplati.
           html: parsed.html || null,
+          // Captures d'écran/logos collés dans le mail (référencés en cid:
+          // depuis le HTML ci-dessus) : sans ça, perdus pour de bon — voir
+          // piecesJointesMailRecu.js.
+          imagesRecues: enregistrerImagesRecues(parsed.attachments),
           date: (parsed.date || new Date()).toISOString(),
           messageId: parsed.messageId || null,
         });
@@ -564,6 +569,7 @@ export async function importerHistoriqueBoiteMail(onMessage, mailEquipe, { depui
           objet: parsed.subject || "(sans objet)",
           texte: (parsed.text || "").trim() || "(message sans contenu texte)",
           html: parsed.html || null,
+          imagesRecues: enregistrerImagesRecues(parsed.attachments),
           date: (parsed.date || new Date()).toISOString(),
           messageId: parsed.messageId || null,
         });

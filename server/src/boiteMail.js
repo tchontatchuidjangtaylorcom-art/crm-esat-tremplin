@@ -13,12 +13,14 @@
 //    du CRM, y compris les mails « à rattacher » de la boîte partagée.
 //  - Réponse « Désinscription » (lien mailto des campagnes) : l'adresse est
 //    désinscrite automatiquement.
+import fs from "fs";
 import { nanoid } from "nanoid";
 import db from "./db.js";
 import { estDesinscritOuDesinscrire } from "./campagnes.js";
 import { estImapConfigure, adresseMailPole } from "./mail.js";
 import { espaceDe, espaceDeRequete } from "./espaces.js";
 import { equipeParId, estManager } from "./equipes.js";
+import { cheminImageRecue } from "./piecesJointesMailRecu.js";
 
 // Espace d'un mail « à rattacher » : le sien directement s'il vient d'une
 // boîte propre à un espace (domaine CEE dédié, voir espaces.js,
@@ -104,6 +106,11 @@ export function rangerMailRecu(mail, { equipeId = null, espaceId = null, mailEqu
     objet: mail.objet,
     corps: mail.texte,
     html: limiterHtml(mail.html),
+    // Images intégrées (captures d'écran collées, logos…) déjà enregistrées
+    // sur le disque persistant par enregistrerImagesRecues (voir mail.js,
+    // piecesJointesMailRecu.js) — jamais le chemin disque réel ici, voir
+    // GET .../piece-jointe/:pieceId plus bas.
+    imagesRecues: mail.imagesRecues || [],
     date: mail.date,
     lu: false,
     messageId: mail.messageId,
@@ -167,6 +174,7 @@ export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
       objet: mail.objet,
       corps: mail.texte,
       html: limiterHtml(mail.html),
+      imagesRecues: mail.imagesRecues || [],
       date: mail.date,
       lu: mail.direction === "envoye",
       messageId: mail.messageId,
@@ -202,6 +210,7 @@ export function rangerMailHistorique(mail, { pourUtilisateurId } = {}) {
           objet: mail.objet,
           corps: mail.texte,
           html: limiterHtml(mail.html),
+          imagesRecues: mail.imagesRecues || [],
           date: mail.date,
           lu: true,
           messageId: mail.messageId,
@@ -396,6 +405,10 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         // affiché à la place du texte aplati côté CRM (voir Lecture,
         // BoiteMail.jsx) pour un rendu fidèle (logo, boutons…).
         html: m.html || null,
+        // Images intégrées déjà enregistrées (voir piecesJointesMailRecu.js) —
+        // jamais le chemin disque réel, seulement de quoi afficher/retrouver
+        // chaque image via GET .../piece-jointe/:pieceId ci-dessus.
+        imagesRecues: (m.imagesRecues || []).map((p) => ({ id: p.id, nomOriginal: p.nomOriginal, taille: p.taille, type: p.type })),
         date: m.date,
         lu: m.direction === "envoye" ? true : Boolean(m.lu),
         campagne: Boolean(m.campagneId),
@@ -442,6 +455,36 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     }
     await db.write();
     res.json({ ok: true });
+  });
+
+  // Image intégrée (capture d'écran collée, logo…) d'un mail reçu — voir
+  // enregistrerImagesRecues (piecesJointesMailRecu.js). Chargée directement
+  // via une balise <img src="..."> côté client (voir Lecture, BoiteMail.jsx) :
+  // l'authentification passe par le cookie de session, envoyé automatiquement
+  // par le navigateur sur ce type de requête, pas par un en-tête à poser à la
+  // main. Même règle de visibilité qu'ailleurs dans la Boîte mail : la fiche
+  // doit être visible par l'agent, ou pour un mail encore « à rattacher »,
+  // réservé à lui ou à la boîte propre de son équipe (voir
+  // peutGererNonRattache ci-dessus).
+  app.get("/api/boite-mail/piece-jointe/:pieceId", exigerAuth, (req, res) => {
+    const { mailId, entrepriseId } = req.query;
+    let mail = null;
+    if (entrepriseId) {
+      const e = db.data.entreprises.find((x) => x.id === entrepriseId);
+      if (!e || !estVisiblePar(e, req.utilisateur)) return res.status(404).json({ error: "Fiche introuvable." });
+      mail = (e.emails || []).find((x) => x.id === mailId);
+    } else {
+      const m = nonRattaches().find((x) => x.id === mailId);
+      if (m && peutGererNonRattache(m, req.utilisateur)) mail = m;
+    }
+    if (!mail) return res.status(404).json({ error: "Mail introuvable." });
+    const piece = (mail.imagesRecues || []).find((p) => p.id === req.params.pieceId);
+    if (!piece) return res.status(404).json({ error: "Image introuvable." });
+    const chemin = cheminImageRecue(piece.id);
+    if (!chemin) return res.status(404).json({ error: "Image introuvable sur le serveur." });
+    res.setHeader("Content-Type", piece.type || "application/octet-stream");
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    res.send(fs.readFileSync(chemin));
   });
 
   // Relie un mail « à rattacher » à une fiche : il rejoint le fil de la
