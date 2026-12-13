@@ -253,6 +253,95 @@ export default function AdminEquipes() {
     }
   }
 
+  // Répartition en tournante des fiches SANS équipe (ex. un gros lot
+  // importé) ENTRE PLUSIEURS équipes — distinct de « 👥 Distribuer des
+  // fiches » (tableau de bord), qui donne des fiches à des PERSONNES (voir
+  // server/src/distributionEquipes.js).
+  const [apercuRepartition, setApercuRepartition] = useState(null);
+  const [equipesChoisies, setEquipesChoisies] = useState([]);
+  const [repartitionEnCours, setRepartitionEnCours] = useState(false);
+  const [resultatRepartition, setResultatRepartition] = useState(null);
+  const [erreurRepartition, setErreurRepartition] = useState(null);
+  const [historiqueRepartitions, setHistoriqueRepartitions] = useState([]);
+  const [annulationEnCours, setAnnulationEnCours] = useState(null);
+
+  function chargerApercuRepartition() {
+    fetch("/api/equipes/distribuer/apercu")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setApercuRepartition)
+      .catch(() => {});
+  }
+
+  function chargerHistoriqueRepartitions() {
+    fetch("/api/equipes/distributions")
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setHistoriqueRepartitions)
+      .catch(() => {});
+  }
+
+  useEffect(() => {
+    chargerApercuRepartition();
+    chargerHistoriqueRepartitions();
+  }, []);
+
+  function basculerEquipeChoisie(id) {
+    setEquipesChoisies((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  }
+
+  async function lancerRepartition() {
+    if (equipesChoisies.length < 2) return setErreurRepartition("Choisissez au moins deux équipes.");
+    const total = apercuRepartition?.total || 0;
+    if (
+      !window.confirm(
+        `Répartir ${total} fiche${total > 1 ? "s" : ""} sans équipe, en tournante, entre ${equipesChoisies.length} équipes ?`
+      )
+    )
+      return;
+    setRepartitionEnCours(true);
+    setErreurRepartition(null);
+    setResultatRepartition(null);
+    try {
+      const res = await fetch("/api/equipes/distribuer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ equipeIds: equipesChoisies }),
+      });
+      const donnees = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(donnees.error || `Erreur HTTP ${res.status}`);
+      setResultatRepartition(donnees);
+      chargerApercuRepartition();
+      chargerHistoriqueRepartitions();
+    } catch (e) {
+      setErreurRepartition(e.message);
+    } finally {
+      setRepartitionEnCours(false);
+    }
+  }
+
+  async function annulerRepartition(id) {
+    if (
+      !window.confirm("Annuler cette répartition ? Les fiches non retouchées depuis reviendront à leur équipe d'avant (ou sans équipe).")
+    )
+      return;
+    setAnnulationEnCours(id);
+    try {
+      const res = await fetch("/api/equipes/distributions/annuler", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const donnees = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(donnees.error || `Erreur HTTP ${res.status}`);
+      setErreurRepartition(null);
+      chargerApercuRepartition();
+      chargerHistoriqueRepartitions();
+    } catch (e) {
+      setErreurRepartition(e.message);
+    } finally {
+      setAnnulationEnCours(null);
+    }
+  }
+
   const nomEspace = (id) => espaces.find((e) => e.id === id)?.nom || id;
   const nomUtilisateur = (id) => {
     const u = utilisateurs.find((x) => x.id === id);
@@ -549,6 +638,93 @@ export default function AdminEquipes() {
             lui donne accès qu'à sa propre équipe : il doit y être lui-même rattaché.
           </p>
         </form>
+
+        <div className="mb-8 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm p-4 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">📬 Répartir les fiches sans équipe</h2>
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            Pour un gros lot importé sans équipe (ex. une campagne envoyée à plusieurs milliers de fiches) : réparti en
+            tournante entre les équipes choisies, pour que chaque équipe lance sa propre campagne sur sa part et que
+            les réponses de ses clients reviennent directement sur sa propre boîte mail.
+          </p>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {apercuRepartition ? (
+              <>
+                <strong>{apercuRepartition.total}</strong> fiche{apercuRepartition.total > 1 ? "s" : ""} sans équipe dans
+                cet espace.
+              </>
+            ) : (
+              "Chargement…"
+            )}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {(apercuRepartition?.equipes || []).map((e) => {
+              const actif = equipesChoisies.includes(e.id);
+              return (
+                <button
+                  key={e.id}
+                  type="button"
+                  onClick={() => basculerEquipeChoisie(e.id)}
+                  className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                    actif
+                      ? "border-marine-500 bg-marine-100 text-marine-800 dark:bg-marine-900/50 dark:text-marine-200"
+                      : "border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {actif ? "✓ " : ""}
+                  {e.nom}
+                </button>
+              );
+            })}
+            {apercuRepartition && apercuRepartition.equipes.length === 0 && (
+              <span className="text-xs text-slate-400">Créez d'abord au moins deux équipes actives ci-dessous.</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={lancerRepartition}
+            disabled={repartitionEnCours || equipesChoisies.length < 2 || !apercuRepartition?.total}
+            className="rounded-lg bg-marine-700 hover:bg-marine-800 text-white text-sm font-medium px-4 py-2 disabled:opacity-40"
+          >
+            {repartitionEnCours ? "Répartition…" : "Répartir en tournante"}
+          </button>
+          {erreurRepartition && <p className="text-xs text-red-600 dark:text-red-400">{erreurRepartition}</p>}
+          {resultatRepartition && (
+            <p className="text-sm text-emerald-700 dark:text-emerald-400">
+              ✓ {resultatRepartition.total} fiche{resultatRepartition.total > 1 ? "s" : ""} réparties :{" "}
+              {resultatRepartition.repartition.map((r) => `${r.nom} (${r.total})`).join(", ")}.
+            </p>
+          )}
+
+          {historiqueRepartitions.length > 0 && (
+            <details className="text-xs">
+              <summary className="cursor-pointer text-slate-500 dark:text-slate-400">Historique des répartitions</summary>
+              <ul className="mt-2 space-y-1.5">
+                {historiqueRepartitions.map((lot) => (
+                  <li key={lot.id} className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                    <span>
+                      {formatDateHeure(lot.date)} par {lot.par} — {lot.total} fiche{lot.total > 1 ? "s" : ""} (
+                      {lot.equipes.map((e) => `${e.nom} ${e.nb}`).join(", ")})
+                    </span>
+                    {lot.annulables > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => annulerRepartition(lot.id)}
+                        disabled={annulationEnCours === lot.id}
+                        className="text-red-600 dark:text-red-400 hover:underline disabled:opacity-40"
+                      >
+                        {annulationEnCours === lot.id
+                          ? "Annulation…"
+                          : `Annuler (${lot.annulables} encore annulable${lot.annulables > 1 ? "s" : ""})`}
+                      </button>
+                    ) : (
+                      <span className="text-slate-400">plus annulable</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
 
         {!equipes ? (
           <p className="text-sm text-slate-400 dark:text-slate-500">Chargement…</p>
