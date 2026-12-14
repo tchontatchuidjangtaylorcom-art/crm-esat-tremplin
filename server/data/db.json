@@ -259,6 +259,310 @@
       "commentaires": [],
       "historiqueAppels": [],
       "dateCreation": "2013-05-15"
+    },
+    {
+      "id": "demo-fiche-1",
+      "nom": "Entreprise Démo Un",
+      "siret": "00000000000001",
+      "formeJuridique": "SARL",
+      "adresse": "1 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "nouveau",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 01",
+        "email": "contact@entreprise-demo-1.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c1",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-2",
+      "nom": "Exemple Conseil SARL",
+      "siret": "00000000000002",
+      "formeJuridique": "SARL",
+      "adresse": "2 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "nouveau",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 02",
+        "email": "contact@entreprise-demo-2.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c2",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-3",
+      "nom": "Démo Industries",
+      "siret": "00000000000003",
+      "formeJuridique": "SARL",
+      "adresse": "3 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "nouveau",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 03",
+        "email": "contact@entreprise-demo-3.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c3",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-4",
+      "nom": "Test Formation Plus",
+      "siret": "00000000000004",
+      "formeJuridique": "SARL",
+      "adresse": "4 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "nrp",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 04",
+        "email": "contact@entreprise-demo-4.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c4",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-5",
+      "nom": "Exemple Logistique",
+      "siret": "00000000000005",
+      "formeJuridique": "SARL",
+      "adresse": "5 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "nrp2",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 05",
+        "email": "contact@entreprise-demo-5.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c5",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-6",
+      "nom": "Démo Services Généraux",
+      "siret": "00000000000006",
+      "formeJuridique": "SARL",
+      "adresse": "6 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "a_relancer",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 06",
+        "email": "contact@entreprise-demo-6.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c6",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-7",
+      "nom": "Entreprise Fictive Nord",
+      "siret": "00000000000007",
+      "formeJuridique": "SARL",
+      "adresse": "7 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "pdn",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 07",
+        "email": "contact@entreprise-demo-7.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c7",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
+    },
+    {
+      "id": "demo-fiche-8",
+      "nom": "Exemple Rénovation",
+      "siret": "00000000000008",
+      "formeJuridique": "SARL",
+      "adresse": "8 rue de la Démonstration",
+      "codePostal": "75000",
+      "ville": "Ville Fictive",
+      "secteurActivite": "Secteur de démonstration",
+      "effectif": 25,
+      "effectifBeneficiaire": 0,
+      "typeContrat": "-",
+      "esatAssocie": "-",
+      "espace": "oeth",
+      "statut": "numero_invalide",
+      "assigneA": "demo-agent-video",
+      "partManquant": 1,
+      "partDebutOp": "2026-01-01",
+      "partFinOp": "2026-12-31",
+      "contact": {
+        "nom": "M./Mme Exemple",
+        "fonction": "Contact RH",
+        "telephone": "01 00 00 00 08",
+        "email": "contact@entreprise-demo-8.test"
+      },
+      "dateRappel": null,
+      "dateRdv": null,
+      "commentaires": [
+        {
+          "id": "demo-c8",
+          "date": "2026-12-14T01:11:15.724Z",
+          "auteur": "Système",
+          "texte": "Fiche fictive créée pour la vidéo de démonstration — aucune donnée réelle."
+        }
+      ],
+      "historiqueAppels": [],
+      "dateCreation": "2026-12-14"
     }
   ],
   "archives": [],
@@ -282,6 +586,18 @@
       "statut": "en_attente",
       "dateCreation": "2026-09-23T18:27:13.816Z",
       "dateValidation": null
+    },
+    {
+      "id": "demo-agent-video",
+      "email": "demo.agent@exemple.test",
+      "prenom": "Démo",
+      "nom": "Agent",
+      "role": "agent",
+      "statut": "valide",
+      "equipeId": null,
+      "motDePasseHash": "$2a$10$tHoU4Ccdggtlr7ClwaDC4.WlgZoypoXZj3.WQ7hSejYTKbBhersDW",
+      "dateCreation": "2026-12-14T01:11:15.718Z",
+      "dateValidation": "2026-12-14T01:11:15.723Z"
     }
   ],
   "canaux": [
