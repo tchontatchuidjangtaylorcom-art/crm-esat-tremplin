@@ -20,8 +20,10 @@ import { useEspaces } from "../espace.js";
 
 const DOSSIERS = [
   { cle: "non_lus", label: "Non lus", icone: "🔵", compteur: "nonLus", urgent: true },
-  { cle: "recus", label: "Reçus", icone: "📥", compteur: "recus" },
-  { cle: "envoyes", label: "Envoyés", icone: "📤", compteur: "envoyes" },
+  { cle: "recus", label: "Boîte de réception", icone: "📥", compteur: "recus" },
+  { cle: "suivis", label: "Messages suivis", icone: "⭐", compteur: "suivis" },
+  { cle: "en_attente", label: "En attente", icone: "⏳", compteur: "enAttente" },
+  { cle: "envoyes", label: "Messages envoyés", icone: "📤", compteur: "envoyes" },
   { cle: "brouillons", label: "Brouillons", icone: "📝", compteur: "brouillons" },
   { cle: "a_rattacher", label: "À rattacher", icone: "❓", admin: true, compteur: "aRattacher", urgent: true },
   { cle: "tous", label: "Tout", icone: "🗂", compteur: "tous" },
@@ -95,6 +97,21 @@ export default function BoiteMail() {
       await api.marquerMailLu(m.entrepriseId, m.id).catch(() => {});
       setDonnees((d) => d && { ...d, items: d.items.map((x) => (x.id === m.id ? { ...x, lu: true } : x)) });
       if (dossier === "non_lus") setTimeout(charger, 1500);
+    }
+  }
+
+  // Étoiler/désétoiler depuis la liste ou la lecture (voir DOSSIERS « ⭐
+  // Messages suivis ») : mise à jour optimiste, annulée si la requête échoue.
+  async function basculerSuivi(m) {
+    const nouveauSuivi = !m.suivi;
+    setDonnees((d) => d && { ...d, items: d.items.map((x) => (x.id === m.id ? { ...x, suivi: nouveauSuivi } : x)) });
+    setSelection((s) => (s?.id === m.id ? { ...s, suivi: nouveauSuivi } : s));
+    try {
+      await api.basculerSuiviMail(m.entrepriseId, m.id, nouveauSuivi);
+      if (dossier === "suivis") setTimeout(charger, 300);
+    } catch {
+      setDonnees((d) => d && { ...d, items: d.items.map((x) => (x.id === m.id ? { ...x, suivi: !nouveauSuivi } : x)) });
+      setSelection((s) => (s?.id === m.id ? { ...s, suivi: !nouveauSuivi } : s));
     }
   }
 
@@ -247,11 +264,11 @@ export default function BoiteMail() {
                 {!donnees && <li className="p-4 text-sm text-slate-400">Chargement…</li>}
                 {donnees?.items.length === 0 && <li className="p-4 text-sm text-slate-400">Aucun e-mail ici.</li>}
                 {donnees?.items.map((m) => (
-                  <li key={m.id}>
+                  <li key={m.id} className="relative">
                     <button
                       type="button"
                       onClick={() => ouvrir(m)}
-                      className={`w-full text-left px-3 py-2.5 ${selection?.id === m.id ? "bg-marine-50 dark:bg-marine-950/40" : "hover:bg-slate-50 dark:hover:bg-slate-700/50"}`}
+                      className={`w-full text-left px-3 py-2.5 ${m.direction !== "brouillon" ? "pr-9" : ""} ${selection?.id === m.id ? "bg-marine-50 dark:bg-marine-950/40" : "hover:bg-slate-50 dark:hover:bg-slate-700/50"}`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className={`text-sm truncate ${m.lu ? "text-slate-600 dark:text-slate-300" : "font-bold text-slate-900 dark:text-white"}`}>
@@ -267,11 +284,25 @@ export default function BoiteMail() {
                         {m.direction === "brouillon" ? "📝 Brouillon · " : m.direction === "envoye" ? "📤 " : "📥 "}
                         {m.campagne ? "Campagne · " : ""}
                         {m.aRattacher ? "❓ À rattacher · " : ""}
+                        {m.enAttenteJusqua ? `⏳ En attente jusqu'au ${formatDateHeure(m.enAttenteJusqua)} · ` : ""}
                         {m.dernierAppel ? `📞 Appelé le ${new Date(m.dernierAppel).toLocaleDateString("fr-FR")} · ` : ""}
                         {m.desinscription ? "🚫 Désinscription · " : ""}
                         {m.extrait}
                       </div>
                     </button>
+                    {m.direction !== "brouillon" && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          basculerSuivi(m);
+                        }}
+                        title={m.suivi ? "Ne plus suivre" : "Suivre ce mail"}
+                        className="absolute right-2 top-2.5 text-lg leading-none text-amber-500 hover:scale-110 transition-transform"
+                      >
+                        {m.suivi ? "⭐" : "☆"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -302,6 +333,7 @@ export default function BoiteMail() {
               mail={selection}
               admin={peutGererARattacher}
               onSuivi={charger}
+              onBasculerSuivi={basculerSuivi}
               onMaj={() => {
                 setSelection(null);
                 charger();
@@ -609,10 +641,22 @@ function ImagesRecues({ mail }) {
   );
 }
 
-function Lecture({ mail, admin, onMaj, onSuivi }) {
+function Lecture({ mail, admin, onMaj, onSuivi, onBasculerSuivi }) {
   return (
     <div>
-      <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-100">{mail.objet}</h2>
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="text-lg font-semibold text-slate-800 dark:text-slate-100">{mail.objet}</h2>
+        {mail.direction !== "brouillon" && (
+          <button
+            type="button"
+            onClick={() => onBasculerSuivi(mail)}
+            title={mail.suivi ? "Ne plus suivre" : "Suivre ce mail"}
+            className="shrink-0 text-xl leading-none text-amber-500 hover:scale-110 transition-transform"
+          >
+            {mail.suivi ? "⭐" : "☆"}
+          </button>
+        )}
+      </div>
       <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 space-y-0.5">
         <p>
           {mail.direction === "envoye" ? "À" : "De"} :{" "}
@@ -632,6 +676,7 @@ function Lecture({ mail, admin, onMaj, onSuivi }) {
         )}
         {mail.desinscription && <p className="text-rose-700 font-medium">🚫 Demande de désinscription : l'adresse a été retirée des campagnes.</p>}
       </div>
+      {mail.direction !== "brouillon" && <EnAttente mail={mail} onMaj={onMaj} />}
       <div className="mt-4 text-sm text-slate-700 dark:text-slate-200 border-t border-slate-100 dark:border-slate-700 pt-4">
         {mail.html ? <LectureHtml html={mail.html} /> : <TexteFormate texte={mail.corps} className="leading-relaxed" />}
       </div>
@@ -639,6 +684,70 @@ function Lecture({ mail, admin, onMaj, onSuivi }) {
       {mail.aRattacher && admin && <Rattacher mail={mail} onMaj={onMaj} />}
       {mail.direction === "recu" && mail.entrepriseId && <Repondre mail={mail} onMaj={onMaj} />}
       {mail.entrepriseId && <SuiviAppelDepuisMail entrepriseId={mail.entrepriseId} onMaj={onSuivi} />}
+    </div>
+  );
+}
+
+// Reporte un mail à plus tard (« ⏳ En attente », équivalent du Snooze
+// Gmail) : disparaît de « Reçus »/« Non lus » jusqu'à la date choisie, puis y
+// revient tout seul (voir estEnAttente, server/src/boiteMail.js).
+function EnAttente({ mail, onMaj }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [valeur, setValeur] = useState("");
+  const [enCours, setEnCours] = useState(false);
+  const [erreur, setErreur] = useState(null);
+
+  async function reporter(jusqua) {
+    setEnCours(true);
+    setErreur(null);
+    try {
+      await api.reporterMail(mail.entrepriseId, mail.id, jusqua);
+      onMaj();
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setEnCours(false);
+    }
+  }
+
+  if (mail.enAttenteJusqua) {
+    return (
+      <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+        ⏳ Reporté jusqu'au {formatDateHeure(mail.enAttenteJusqua)} —{" "}
+        <button type="button" disabled={enCours} onClick={() => reporter(null)} className="font-medium hover:underline disabled:opacity-40">
+          Annuler le report
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2">
+      {!ouvert ? (
+        <button type="button" onClick={() => setOuvert(true)} className="text-xs text-slate-500 hover:underline">
+          ⏳ Reporter à plus tard
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="datetime-local"
+            value={valeur}
+            onChange={(e) => setValeur(e.target.value)}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200"
+          />
+          <button
+            type="button"
+            disabled={!valeur || enCours}
+            onClick={() => reporter(new Date(valeur).toISOString())}
+            className="rounded-lg bg-marine-700 hover:bg-marine-800 text-white text-xs font-medium px-2.5 py-1 disabled:opacity-40"
+          >
+            {enCours ? "…" : "Confirmer"}
+          </button>
+          <button type="button" onClick={() => setOuvert(false)} className="text-xs text-slate-500 hover:underline">
+            Annuler
+          </button>
+        </div>
+      )}
+      {erreur && <p className="mt-1 text-xs text-red-600">{erreur}</p>}
     </div>
   );
 }

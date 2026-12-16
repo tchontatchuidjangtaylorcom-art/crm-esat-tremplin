@@ -513,6 +513,18 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entrepriseId }),
     }).then(handle),
+  basculerSuiviMail: (entrepriseId, mailId, suivi) =>
+    fetch(`${BASE}/boite-mail/suivi`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entrepriseId, mailId, suivi }),
+    }).then(handle),
+  reporterMail: (entrepriseId, mailId, jusqua) =>
+    fetch(`${BASE}/boite-mail/en-attente`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entrepriseId, mailId, jusqua }),
+    }).then(handle),
   releverBoiteMail: () => fetch(`${BASE}/boite-mail/relever`, { method: "POST" }).then(handle),
   importerHistoriqueBoiteMail: (pourUtilisateurId) =>
     fetch(`${BASE}/boite-mail/importer-historique`, {

@@ -47,6 +47,14 @@ function dansGraceNonLus(m) {
   return Boolean(m.dateLu) && Date.now() - new Date(m.dateLu).getTime() < GRACE_NON_LUS_MS;
 }
 
+// « En attente » (voir POST .../en-attente, équivalent du Snooze Gmail) : un
+// mail reporté disparaît de « Reçus »/« Non lus » jusqu'à la date choisie,
+// puis y revient tout seul — recalculé à chaque chargement, sans tâche de
+// fond ni file à vider.
+function estEnAttente(m) {
+  return Boolean(m.enAttenteJusqua) && new Date(m.enAttenteJusqua).getTime() > Date.now();
+}
+
 function nonRattaches() {
   db.data.mailsNonRattaches = db.data.mailsNonRattaches || [];
   return db.data.mailsNonRattaches;
@@ -324,17 +332,22 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         if (espaceDe(e) !== espace) continue;
         if (!estVisiblePar(e, u)) continue;
         for (const m of e.emails || []) {
-          if (dossier === "recus" && m.direction !== "recu") continue;
+          if (dossier === "recus" && (m.direction !== "recu" || estEnAttente(m))) continue;
           if (dossier === "envoyes" && m.direction !== "envoye") continue;
-          if (dossier === "non_lus" && !(m.direction === "recu" && (!m.lu || dansGraceNonLus(m)))) continue;
+          if (dossier === "non_lus" && !(m.direction === "recu" && (!m.lu || dansGraceNonLus(m)) && !estEnAttente(m))) continue;
+          if (dossier === "suivis" && !m.suivi) continue;
+          if (dossier === "en_attente" && !estEnAttente(m)) continue;
           items.push({ ...m, entrepriseId: e.id, entrepriseNom: e.nom, dernierAppel: e.suiviRetour?.appels?.[0]?.date || null });
         }
       }
-      if (peutVoirARattacher && (dossier === "recus" || dossier === "non_lus" || dossier === "tous")) {
+      if (peutVoirARattacher && ["recus", "non_lus", "tous", "suivis", "en_attente"].includes(dossier)) {
         for (const m of nonRattaches()) {
           if (espaceDuMailNonRattache(m) !== espace) continue;
           if (!visibleParU(m)) continue;
-          if (dossier === "non_lus" && m.lu && !dansGraceNonLus(m)) continue;
+          if (dossier === "recus" && estEnAttente(m)) continue;
+          if (dossier === "non_lus" && ((m.lu && !dansGraceNonLus(m)) || estEnAttente(m))) continue;
+          if (dossier === "suivis" && !m.suivi) continue;
+          if (dossier === "en_attente" && !estEnAttente(m)) continue;
           items.push({ ...m, aRattacher: true });
         }
       }
@@ -356,32 +369,43 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     let recusFiche = 0,
       envoyesFiche = 0,
       nonLusFiche = 0,
-      brouillons = 0;
+      brouillons = 0,
+      suivisFiche = 0,
+      enAttenteFiche = 0;
     for (const e of db.data.entreprises) {
       if (espaceDe(e) !== espace) continue;
       if (!estVisiblePar(e, u)) continue;
       for (const m of e.emails || []) {
         if (m.direction === "recu") {
-          recusFiche++;
-          if (!m.lu) nonLusFiche++;
+          if (estEnAttente(m)) enAttenteFiche++;
+          else {
+            recusFiche++;
+            if (!m.lu) nonLusFiche++;
+          }
         } else if (m.direction === "envoye") {
           envoyesFiche++;
         }
+        if (m.suivi) suivisFiche++;
       }
       brouillons += (e.brouillons || []).length;
     }
     const aRattacherVisibles = peutVoirARattacher
       ? nonRattaches().filter((m) => espaceDuMailNonRattache(m) === espace && visibleParU(m))
       : [];
-    const aRattacherNonLus = aRattacherVisibles.filter((m) => !m.lu).length;
+    const aRattacherEnAttente = aRattacherVisibles.filter(estEnAttente).length;
+    const aRattacherActifs = aRattacherVisibles.filter((m) => !estEnAttente(m));
+    const aRattacherNonLus = aRattacherActifs.filter((m) => !m.lu).length;
+    const aRattacherSuivis = aRattacherVisibles.filter((m) => m.suivi).length;
 
     const compteurs = {
       nonLus: nonLusFiche + aRattacherNonLus,
-      recus: recusFiche + aRattacherVisibles.length,
+      recus: recusFiche + aRattacherActifs.length,
       envoyes: envoyesFiche,
-      tous: recusFiche + envoyesFiche + aRattacherVisibles.length,
+      tous: recusFiche + envoyesFiche + enAttenteFiche + aRattacherVisibles.length,
       aRattacher: aRattacherVisibles.length,
       brouillons,
+      suivis: suivisFiche + aRattacherSuivis,
+      enAttente: enAttenteFiche + aRattacherEnAttente,
     };
 
     res.json({
@@ -417,6 +441,8 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         entrepriseNom: m.entrepriseNom || null,
         dernierAppel: m.dernierAppel || null,
         aRattacher: Boolean(m.aRattacher),
+        suivi: Boolean(m.suivi),
+        enAttenteJusqua: estEnAttente(m) ? m.enAttenteJusqua : null,
         // Brouillon (voir dossier "brouillons" ci-dessus) : champs nécessaires
         // pour rouvrir « Nouveau message » pré-rempli exactement comme laissé.
         brouillon: Boolean(m.brouillon),
@@ -455,6 +481,47 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     }
     await db.write();
     res.json({ ok: true });
+  });
+
+  // Étoile un mail (dossier « ⭐ Messages suivis », équivalent de Gmail) ou le
+  // désétoile — même règle de visibilité qu'au-dessus.
+  app.post("/api/boite-mail/suivi", exigerAuth, async (req, res) => {
+    const { entrepriseId, mailId, suivi } = req.body;
+    let m;
+    if (!entrepriseId) {
+      m = nonRattaches().find((x) => x.id === mailId);
+      if (!peutGererNonRattache(m, req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
+    } else {
+      const e = db.data.entreprises.find((x) => x.id === entrepriseId);
+      if (!e || !estVisiblePar(e, req.utilisateur)) return res.status(404).json({ error: "Fiche introuvable." });
+      m = (e.emails || []).find((x) => x.id === mailId);
+    }
+    if (!m) return res.status(404).json({ error: "Mail introuvable." });
+    m.suivi = Boolean(suivi);
+    await db.write();
+    res.json({ ok: true, suivi: m.suivi });
+  });
+
+  // Reporte un mail à plus tard (dossier « ⏳ En attente », équivalent du
+  // Snooze Gmail) : disparaît de « Reçus »/« Non lus » jusqu'à la date
+  // choisie, puis y revient tout seul (voir estEnAttente ci-dessus, recalculé
+  // à chaque chargement). `jusqua` vide annule le report immédiatement.
+  app.post("/api/boite-mail/en-attente", exigerAuth, async (req, res) => {
+    const { entrepriseId, mailId, jusqua } = req.body;
+    if (jusqua && !Number.isFinite(new Date(jusqua).getTime())) return res.status(400).json({ error: "Date invalide." });
+    let m;
+    if (!entrepriseId) {
+      m = nonRattaches().find((x) => x.id === mailId);
+      if (!peutGererNonRattache(m, req.utilisateur)) return res.status(403).json({ error: "Réservé aux administrateurs." });
+    } else {
+      const e = db.data.entreprises.find((x) => x.id === entrepriseId);
+      if (!e || !estVisiblePar(e, req.utilisateur)) return res.status(404).json({ error: "Fiche introuvable." });
+      m = (e.emails || []).find((x) => x.id === mailId);
+    }
+    if (!m) return res.status(404).json({ error: "Mail introuvable." });
+    m.enAttenteJusqua = jusqua ? new Date(jusqua).toISOString() : null;
+    await db.write();
+    res.json({ ok: true, enAttenteJusqua: m.enAttenteJusqua });
   });
 
   // Image intégrée (capture d'écran collée, logo…) d'un mail reçu — voir
