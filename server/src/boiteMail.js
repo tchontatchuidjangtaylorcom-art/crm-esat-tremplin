@@ -344,8 +344,8 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
         for (const m of nonRattaches()) {
           if (espaceDuMailNonRattache(m) !== espace) continue;
           if (!visibleParU(m)) continue;
-          if (dossier === "recus" && estEnAttente(m)) continue;
-          if (dossier === "non_lus" && ((m.lu && !dansGraceNonLus(m)) || estEnAttente(m))) continue;
+          if (dossier === "recus" && (m.direction !== "recu" || estEnAttente(m))) continue;
+          if (dossier === "non_lus" && (m.direction !== "recu" || (m.lu && !dansGraceNonLus(m)) || estEnAttente(m))) continue;
           if (dossier === "suivis" && !m.suivi) continue;
           if (dossier === "en_attente" && !estEnAttente(m)) continue;
           items.push({ ...m, aRattacher: true });
@@ -392,8 +392,14 @@ export function enregistrerRoutesBoiteMail(app, { exigerAuth, exigerAdmin, estAd
     const aRattacherVisibles = peutVoirARattacher
       ? nonRattaches().filter((m) => espaceDuMailNonRattache(m) === espace && visibleParU(m))
       : [];
+    // « Reçus »/« Non lus » (y compris leur compteur) n'incluent que des mails
+    // reçus — un mail envoyé réservé à une personne (voir rangerMailHistorique,
+    // pourUtilisateurId) reste dans « à rattacher »/« Tout », jamais mélangé à
+    // sa boîte de réception (même filtre que la liste ci-dessus).
+    // « En attente » reste comme avant (toute direction, voir la liste
+    // ci-dessus qui ne filtre pas non plus sur la direction pour ce dossier).
     const aRattacherEnAttente = aRattacherVisibles.filter(estEnAttente).length;
-    const aRattacherActifs = aRattacherVisibles.filter((m) => !estEnAttente(m));
+    const aRattacherActifs = aRattacherVisibles.filter((m) => m.direction === "recu" && !estEnAttente(m));
     const aRattacherNonLus = aRattacherActifs.filter((m) => !m.lu).length;
     const aRattacherSuivis = aRattacherVisibles.filter((m) => m.suivi).length;
 
