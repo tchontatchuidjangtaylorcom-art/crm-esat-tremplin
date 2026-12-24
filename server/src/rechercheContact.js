@@ -3,21 +3,26 @@
 // une fiche entreprise quand l'agent signale un numéro invalide/non attribué
 // (voir EntrepriseDetail.jsx, section "Espace IA — Contact alternatif").
 //
-// Remplace l'intégration Gemini précédente : le plan gratuit Google limitait
-// le débit à quelques requêtes/minute, ce qui faisait systématiquement
-// échouer un enrichissement en lot après une dizaine de fiches (429 en
-// boucle). L'API Anthropic est payante à l'usage mais sans ce plafond de
-// débit aussi restrictif, et évite l'instabilité des noms de modèles Gemini
-// (deux retraits de modèle déjà subis en production : gemini-1.5-flash puis
-// gemini-2.5-flash).
+// Anthropic est le fournisseur par défaut (payant à l'usage, sans le plafond
+// de débit restrictif du plan gratuit Gemini). Gemini sert de SECOURS
+// uniquement : demande du fondateur (24/12), quota Anthropic épuisé et pas
+// de budget immédiat pour le recharger, alors que le quota Gemini offert,
+// lui, reste disponible — voir rechercherContactAlternatif ci-dessous, seule
+// fonction de ce fichier qui bascule. Gemini avait été abandonné après des
+// 429 en boucle au bout d'une dizaine de fiches en enrichissement en lot (le
+// plan gratuit Google plafonne le débit à quelques requêtes/minute) et deux
+// retraits de modèle déjà subis (gemini-1.5-flash puis gemini-2.5-flash) :
+// d'où l'espacement + plafond quotidien forcés ci-dessous (GEMINI_INTERVALLE_MS,
+// GEMINI_PLAFOND_JOUR) et le nom de modèle réglable (GEMINI_MODEL) sans
+// garantir que Google ne le retire pas de nouveau un jour.
 //
-// Fonctionnalité optionnelle : nécessite ANTHROPIC_API_KEY (générée sur
-// https://console.anthropic.com). Sans base de téléphonie payante dédiée
-// (Pappers Pro, Societe.com Pro...), la recherche web via un modèle reste la
-// seule source disponible ici — le résultat est une PROPOSITION à valider
-// par l'agent (pré-remplit les champs existants, jamais appliqué
-// automatiquement) : un numéro ou une catégorie hallucinés seraient pires
-// qu'une fiche laissée à corriger manuellement.
+// Fonctionnalité optionnelle : nécessite ANTHROPIC_API_KEY et/ou
+// GEMINI_API_KEY. Sans base de téléphonie payante dédiée (Pappers Pro,
+// Societe.com Pro...), la recherche web via un modèle reste la seule source
+// disponible ici — le résultat est une PROPOSITION à valider par l'agent
+// (pré-remplit les champs existants, jamais appliqué automatiquement) : un
+// numéro ou une catégorie hallucinés seraient pires qu'une fiche laissée à
+// corriger manuellement.
 import { CATEGORIES, listerCategories } from "./secteurs.js";
 import { baremeParUnite, SEUIL_ASSUJETTISSEMENT, TAUX_LEGAL, DUREE_NEUTRALISATION_ANNEES } from "./oeth.js";
 
@@ -80,8 +85,141 @@ function delaiAttenteConseille(reponse) {
   return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
+// --- Gemini (secours, voir le commentaire en tête de fichier) ---
+
+const API_URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models";
+// Dernier modèle Gemini connu à l'écriture — réglable sans toucher au code
+// (GEMINI_MODEL) puisque Google a déjà retiré gemini-1.5-flash puis
+// gemini-2.5-flash en production.
+const MODELE_GEMINI_PAR_DEFAUT = "gemini-2.5-flash";
+// Espacement mini entre deux appels Gemini et plafond quotidien, calés sur un
+// quota gratuit (bien plus restrictif que celui d'Anthropic) — ajustables
+// sans toucher au code si le quota réel diffère.
+const GEMINI_INTERVALLE_MS = Number(process.env.GEMINI_INTERVALLE_MS) || 4000;
+const GEMINI_PLAFOND_JOUR = Number(process.env.GEMINI_PLAFOND_JOUR) || 200;
+
+function cleGemini() {
+  return process.env.GEMINI_API_KEY || "";
+}
+
+// État du rythme Gemini — mémoire process uniquement (un seul processus
+// Render) : horodatage du dernier appel (espacement) + compteur remis à zéro
+// au changement de jour calendaire (plafond quotidien).
+const etatGemini = { dernierAppelMs: 0, jour: null, appelsAujourdhui: 0 };
+
+function jourCourant() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// Fait patienter l'appelant jusqu'au prochain tour autorisé, et lève une
+// erreur (sans attendre) si le plafond du jour est déjà atteint — plutôt que
+// de laisser un enrichissement en lot marteler Gemini fiche après fiche
+// jusqu'au 429, comme avant l'abandon de cette intégration (voir en tête de
+// fichier). Code CREDITS_IA_EPUISES réutilisé volontairement : c'est celui
+// que l'appelant (enrichirTelephonesViaIA, index.js) sait déjà interrompre
+// proprement plutôt que de marteler Gemini fiche après fiche pour rien.
+async function attendreTourGemini(nomEntreprise) {
+  const jour = jourCourant();
+  if (etatGemini.jour !== jour) {
+    etatGemini.jour = jour;
+    etatGemini.appelsAujourdhui = 0;
+  }
+  if (etatGemini.appelsAujourdhui >= GEMINI_PLAFOND_JOUR) {
+    const erreur = new Error(
+      `Plafond quotidien Gemini atteint (${GEMINI_PLAFOND_JOUR} appels) : réessayez demain, ou augmentez GEMINI_PLAFOND_JOUR si le quota réel le permet.`
+    );
+    erreur.code = "CREDITS_IA_EPUISES";
+    throw erreur;
+  }
+  const attente = etatGemini.dernierAppelMs + GEMINI_INTERVALLE_MS - Date.now();
+  if (attente > 0) {
+    console.warn(`[ia] Secours Gemini pour ${nomEntreprise} — attente de ${attente}ms (espacement imposé).`);
+    await attendre(attente);
+  }
+  etatGemini.dernierAppelMs = Date.now();
+  etatGemini.appelsAujourdhui += 1;
+}
+
+// Message lisible selon la cause réelle, même logique que messageErreurApi
+// (Anthropic) ci-dessous, adaptée aux codes d'erreur Gemini.
+function messageErreurApiGemini(status, corps, modele) {
+  const message = corps?.error?.message || "";
+  if (status === 429) return "Trop de demandes envoyées à Gemini en même temps (HTTP 429) : réessayez plus tard.";
+  // Gemini renvoie une clé invalide en HTTP 400 ("INVALID_ARGUMENT" /
+  // "API_KEY_INVALID"), pas en 401/403 comme la plupart des API — vérifié en
+  // conditions réelles (clé factice) avant mise en production.
+  const raison = corps?.error?.details?.find((d) => d.reason)?.reason;
+  if (status === 401 || status === 403 || raison === "API_KEY_INVALID" || /api key not valid/i.test(message)) {
+    return `Clé API Gemini refusée (HTTP ${status}) : vérifiez GEMINI_API_KEY.`;
+  }
+  if (status === 404 || /not found/i.test(message)) {
+    return `Modèle Gemini "${modele}" introuvable pour cette clé (HTTP 404) : vérifiez GEMINI_MODEL dans les variables Render.`;
+  }
+  if (status >= 500) return `Le service Gemini est momentanément surchargé ou indisponible (HTTP ${status}).`;
+  return message || `L'API Gemini a répondu ${status}.`;
+}
+
+// Même rôle que appelerClaude ci-dessous (même prompt, construirePrompt),
+// mais via l'API Gemini : recherche web intégrée (google_search), puis le
+// texte produit passe par la MÊME extraction/validation anti-hallucination
+// (extraireResultat) que la réponse Anthropic — les garde-fous restent
+// identiques quel que soit le fournisseur réellement utilisé.
+async function appelerGemini(entreprise, cle, modele) {
+  const controleur = new AbortController();
+  const idAbort = setTimeout(() => controleur.abort(), TIMEOUT_MS);
+  let reponse;
+  try {
+    reponse = await fetch(`${API_URL_GEMINI}/${modele}:generateContent?key=${cle}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: construirePrompt(entreprise) }] }],
+        tools: [{ google_search: {} }],
+      }),
+      signal: controleur.signal,
+    });
+  } catch (e) {
+    if (e.name === "AbortError") {
+      const erreur = new Error(`Délai de recherche IA (Gemini) dépassé (${TIMEOUT_MS}ms).`);
+      erreur.code = "TIMEOUT_MANUEL";
+      throw erreur;
+    }
+    throw e;
+  } finally {
+    clearTimeout(idAbort);
+  }
+
+  const corps = await reponse.json().catch(() => ({}));
+  if (!reponse.ok) {
+    const erreur = new Error(messageErreurApiGemini(reponse.status, corps, modele));
+    erreur.code = corps.error?.status || `HTTP_${reponse.status}`;
+    erreur.responseCode = reponse.status;
+    erreur.response = JSON.stringify(corps).slice(0, 500);
+    throw erreur;
+  }
+
+  const texte = (corps.candidates?.[0]?.content?.parts || [])
+    .map((p) => p.text || "")
+    .join("\n");
+  return extraireResultat(texte);
+}
+
+// Couvre les 3 autres fonctions IA de ce fichier (question libre, dictée,
+// génération d'e-mail) : Anthropic uniquement, voir le commentaire en tête
+// de fichier — ne PAS y ajouter Gemini en OR ici, sous peine de faire croire
+// ces routes "configurées" alors qu'elles échoueraient quand même faute de
+// clé Anthropic (seule rechercherContactAlternatif bascule, voir
+// estRechercheContactIaConfiguree ci-dessous, à utiliser à la place pour les
+// routes qui déclenchent elle).
 export function estRechercheIaConfiguree() {
   return Boolean(cleApi());
+}
+
+// À utiliser UNIQUEMENT pour gater les routes/déclencheurs qui appellent
+// rechercherContactAlternatif (recherche de numéro/contact en lot ou à la
+// main) : seule fonction de ce fichier qui bascule sur Gemini en secours.
+export function estRechercheContactIaConfiguree() {
+  return Boolean(cleApi()) || Boolean(cleGemini());
 }
 
 // Diagnostic : interroge Anthropic pour la vraie liste de modèles
@@ -702,15 +840,35 @@ async function appelerClaude(entreprise, cle, modele) {
   return extraireResultat(textes.join("\n"));
 }
 
+// Seule fonction de ce fichier à basculer sur Gemini (voir le commentaire en
+// tête de fichier) : c'est la seule appelée en LOT (enrichirTelephonesViaIA,
+// index.js), donc la seule qui ait jamais heurté le plafond de débit Gemini
+// ou qui épuise vraiment des crédits Anthropic en volume. Les trois autres
+// fonctions IA de ce fichier (question libre, dictée, génération d'e-mail)
+// restent Anthropic uniquement : déclenchées une à une par un agent, le
+// risque de 429/crédit épuisé y est sans commune mesure.
 export async function rechercherContactAlternatif(entreprise) {
   const cle = cleApi();
-  if (!cle) {
-    const erreur = new Error("Recherche IA non configurée (renseignez ANTHROPIC_API_KEY).");
+  if (cle) {
+    try {
+      const modele = process.env.ANTHROPIC_MODEL || MODELE_PAR_DEFAUT;
+      return await avecRetry429(() => appelerClaude(entreprise, cle, modele), entreprise.nom);
+    } catch (e) {
+      // Seul un crédit Anthropic épuisé fait basculer sur Gemini : une
+      // erreur de configuration (mauvaise clé, modèle introuvable...) doit
+      // remonter telle quelle, pas être masquée par un changement silencieux
+      // de fournisseur.
+      if (e.code !== "CREDITS_IA_EPUISES" || !cleGemini()) throw e;
+      console.warn(`[ia] Crédits Anthropic épuisés pour ${entreprise.nom} — bascule sur le secours Gemini.`);
+    }
+  } else if (!cleGemini()) {
+    const erreur = new Error("Recherche IA non configurée (renseignez ANTHROPIC_API_KEY ou GEMINI_API_KEY).");
     erreur.code = "IA_NON_CONFIGUREE";
     throw erreur;
   }
-  const modele = process.env.ANTHROPIC_MODEL || MODELE_PAR_DEFAUT;
-  return avecRetry429(() => appelerClaude(entreprise, cle, modele), entreprise.nom);
+  await attendreTourGemini(entreprise.nom);
+  const modeleGemini = process.env.GEMINI_MODEL || MODELE_GEMINI_PAR_DEFAUT;
+  return appelerGemini(entreprise, cleGemini(), modeleGemini);
 }
 
 // Prompt de génération d'e-mail de relance/prospection — s'appuie

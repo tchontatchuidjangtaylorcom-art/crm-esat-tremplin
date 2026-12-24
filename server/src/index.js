@@ -77,6 +77,7 @@ import { enregistrerDemandeSiteSansEchec } from "./leadsSite.js";
 import { genererRapportPdf } from "./pdfRapport.js";
 import {
   estRechercheIaConfiguree,
+  estRechercheContactIaConfiguree,
   rechercherContactAlternatif,
   poserQuestionContact,
   analyserDictee,
@@ -1206,7 +1207,7 @@ enregistrerRoutesImportFichier(app, {
   estDejaConnu,
   findEntreprise,
   mettreEnFileRechercheIA: (fiches) => {
-    if (!estRechercheIaConfiguree()) return false;
+    if (!estRechercheContactIaConfiguree()) return false;
     fileEnrichissementImport = fileEnrichissementImport
       .then(() => enrichirTelephonesViaIA(fiches))
       .catch((e) => console.error("[ia] Échec de l'enrichissement (import de fichier) :", e.message));
@@ -2265,8 +2266,8 @@ function fichesSansTelephone(utilisateur) {
 // l'import : un seul à la fois, jamais de rafale de requêtes vers Anthropic.
 app.post("/api/leads/enrichir-telephones", exigerAdmin, async (req, res) => {
   const utilisateur = req.utilisateur;
-  if (!estRechercheIaConfiguree()) {
-    return res.status(503).json({ error: "Recherche IA non configurée (renseignez ANTHROPIC_API_KEY)." });
+  if (!estRechercheContactIaConfiguree()) {
+    return res.status(503).json({ error: "Recherche IA non configurée (renseignez ANTHROPIC_API_KEY ou GEMINI_API_KEY)." });
   }
   const precedent = etatEnrichissement(utilisateur.id);
   if (precedent.enCours) {
@@ -2438,7 +2439,7 @@ app.post("/api/leads/secteur/importer", exigerAdmin, async (req, res) => {
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
 
-  const enrichissementTelephoneIA = rechercheTelephoneIA && estRechercheIaConfiguree() && creeesPourIa.length > 0;
+  const enrichissementTelephoneIA = rechercheTelephoneIA && estRechercheContactIaConfiguree() && creeesPourIa.length > 0;
   res.status(201).json({ lot, categorie: cle, resultats, enrichissementTelephoneIA });
 
   // Volontairement après res.json ci-dessus et sans await : voir
@@ -2836,7 +2837,7 @@ app.post("/api/leads/rendre", exigerAuth, async (req, res) => {
 // même file que les autres recherches (une à la fois) et ignore les fiches
 // déjà cherchées sans succès ou déjà programmées ailleurs.
 function rechercherNumerosDemande(suivi, fiches) {
-  if (!suivi || !estRechercheIaConfiguree()) return;
+  if (!suivi || !estRechercheContactIaConfiguree()) return;
   const cibles = fiches.filter(
     (e) => e && !e.contact?.telephone && !estDejaTenteeSansSucces(e) && !fichesEnEnrichissement.has(e.id)
   );
@@ -2891,7 +2892,7 @@ function rechercherNumerosAttribues(utilisateurId, fiches) {
   // plus de recherche Claude ; seules les nouvelles fiches sont cherchées
   // automatiquement, et l'administrateur garde le lancement manuel.
   if (RECHERCHE_IA_DECLENCHEE_PAR_LES_AGENTS !== true) return 0;
-  if (!utilisateurId || !estRechercheIaConfiguree()) return 0;
+  if (!utilisateurId || !estRechercheContactIaConfiguree()) return 0;
   const cibles = fiches.filter(
     (e) => e && !e.contact?.telephone && !estDejaTenteeSansSucces(e) && !fichesEnEnrichissement.has(e.id)
   );
@@ -2949,7 +2950,7 @@ function rechercheAutomatiqueAgent(utilisateur) {
   // automatiquement à l'arrivée des nouvelles fiches (imports, fiches générées
   // depuis Sirene) ; un administrateur peut lancer une recherche à la main.
   if (RECHERCHE_IA_DECLENCHEE_PAR_LES_AGENTS !== true) return;
-  if (estAdmin(utilisateur) || !estRechercheIaConfiguree()) return;
+  if (estAdmin(utilisateur) || !estRechercheContactIaConfiguree()) return;
   const etat = etatsEnrichissement.get(utilisateur.id);
   if (etat?.enCours) return;
   if (etat?.interrompu && Date.now() - new Date(etat.termine || 0).getTime() < 60 * 60 * 1000) return;
@@ -3590,8 +3591,8 @@ app.post("/api/entreprises/:id/telephone-invalide", exigerAuth, chargerEntrepris
 app.post("/api/entreprises/:id/rechercher-contact", exigerAdmin, chargerEntrepriseAutorisee, async (req, res) => {
   const entreprise = req.entreprise;
 
-  if (!estRechercheIaConfiguree()) {
-    return res.status(503).json({ error: "Recherche IA non configurée (renseignez ANTHROPIC_API_KEY)." });
+  if (!estRechercheContactIaConfiguree()) {
+    return res.status(503).json({ error: "Recherche IA non configurée (renseignez ANTHROPIC_API_KEY ou GEMINI_API_KEY)." });
   }
 
   try {
