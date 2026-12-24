@@ -2025,9 +2025,18 @@ function ajouterEmailFiche(contact, email, note) {
   return true;
 }
 
+// Étiquette de provenance réelle (voir rechercheContact.js, champ `outil`) :
+// l'étape 0 (annuaireAdministration.js) n'est pas de l'IA — un numéro trouvé
+// dans l'annuaire officiel de l'administration ne doit jamais être présenté
+// à l'agent comme "trouvé par l'IA".
+function libelleOutilRecherche(resultat) {
+  return resultat.outil === "annuaire_administration" ? "l'annuaire officiel de l'administration" : "l'IA";
+}
+
 function appliquerResultatRechercheIA(entreprise, resultat) {
   const contact = entreprise.contact;
   const maintenant = new Date().toISOString();
+  const outil = libelleOutilRecherche(resultat);
   const [principal, ...autres] = resultat.telephones;
   contact.telephone = principal.numero;
   contact.telephoneInvalide = false;
@@ -2037,7 +2046,7 @@ function appliquerResultatRechercheIA(entreprise, resultat) {
   );
   const nouveaux = autres
     .filter((t) => !connus.has(t.numero.replace(/\D/g, "")))
-    .map((t) => ({ id: nanoid(), numero: t.numero, note: `Trouvé par l'IA${t.libelle ? ` — ${t.libelle}` : ""}`, dateAjout: maintenant }));
+    .map((t) => ({ id: nanoid(), numero: t.numero, note: `Trouvé par ${outil}${t.libelle ? ` — ${t.libelle}` : ""}`, dateAjout: maintenant }));
   if (nouveaux.length) contact.telephonesAlternatifs = [...(contact.telephonesAlternatifs || []), ...nouveaux];
 
   const rh = resultat.contactRH;
@@ -2059,9 +2068,9 @@ function appliquerResultatRechercheIA(entreprise, resultat) {
     entreprise.rechercheContactRH = { date: maintenant, resultat: "trouve" };
   }
   // E-mails RH publiés : celui de la personne, ou l'adresse RH/recrutement.
-  if (rh?.email) ajouterEmailFiche(contact, rh.email, `RH — ${rh.nom} (trouvé par l'IA)`);
-  if (resultat.emailRH) ajouterEmailFiche(contact, resultat.emailRH, "Adresse RH / recrutement (trouvée par l'IA)");
-  if (resultat.emailGeneral) ajouterEmailFiche(contact, resultat.emailGeneral, "Adresse de contact (trouvée par l'IA)");
+  if (rh?.email) ajouterEmailFiche(contact, rh.email, `RH — ${rh.nom} (trouvé par ${outil})`);
+  if (resultat.emailRH) ajouterEmailFiche(contact, resultat.emailRH, `Adresse RH / recrutement (trouvée par ${outil})`);
+  if (resultat.emailGeneral) ajouterEmailFiche(contact, resultat.emailGeneral, `Adresse de contact (trouvée par ${outil})`);
 
   const lignes = resultat.telephones.map(
     (t, i) => `n°${i + 1} ${t.numero}${t.libelle ? ` (${t.libelle})` : ""}${t.source ? ` — ${t.source}` : ""}`
@@ -2071,8 +2080,8 @@ function appliquerResultatRechercheIA(entreprise, resultat) {
   entreprise.commentaires.unshift({
     id: nanoid(),
     date: maintenant,
-    auteur: "Assistant IA",
-    texte: `Trouvé automatiquement par recherche IA (confiance ${resultat.confiance}) : ${lignes.join(" ; ")}. À vérifier au premier appel.`,
+    auteur: resultat.outil === "annuaire_administration" ? "Annuaire de l'administration" : "Assistant IA",
+    texte: `Trouvé automatiquement via ${outil} (confiance ${resultat.confiance}) : ${lignes.join(" ; ")}. À vérifier au premier appel.`,
   });
 }
 
@@ -3606,12 +3615,13 @@ app.post("/api/entreprises/:id/rechercher-contact", exigerAdmin, chargerEntrepri
     if (resultat.secteurCategorieLabel) {
       morceaux.push(`catégorie suggérée : ${resultat.secteurCategorieLabel}`);
     }
+    const estAnnuaireAdmin = resultat.outil === "annuaire_administration";
     entreprise.commentaires.unshift({
       id: nanoid(),
       date: new Date().toISOString(),
-      auteur: "Assistant IA",
+      auteur: estAnnuaireAdmin ? "Annuaire de l'administration" : "Assistant IA",
       texte: morceaux.length
-        ? `Recherche IA : ${morceaux.join(" ; ")}. À valider avant application.`
+        ? `${estAnnuaireAdmin ? "Annuaire officiel de l'administration" : "Recherche IA"} : ${morceaux.join(" ; ")}. À valider avant application.`
         : "Recherche IA : aucune information fiable trouvée.",
     });
     await db.write();

@@ -25,6 +25,7 @@
 // corriger manuellement.
 import { CATEGORIES, listerCategories } from "./secteurs.js";
 import { baremeParUnite, SEUIL_ASSUJETTISSEMENT, TAUX_LEGAL, DUREE_NEUTRALISATION_ANNEES } from "./oeth.js";
+import { rechercherAnnuaireAdministration } from "./annuaireAdministration.js";
 
 const API_URL = "https://api.anthropic.com/v1/messages";
 const VERSION_API = "2023-06-01";
@@ -477,6 +478,11 @@ function extraireResultat(texte) {
     confiance: resultat.confiance || "faible",
     secteurCategorie: categorieValide,
     secteurCategorieLabel: categorieValide ? CATEGORIES[categorieValide].label : null,
+    // Distingue la provenance réelle pour les notes côté CRM (voir
+    // appliquerResultatRechercheIA, index.js) — "ia" par défaut ici ; l'étape 0
+    // (annuaireAdministration.js, voir rechercherContactAlternatif ci-dessous)
+    // pose "annuaire_administration" sur son propre résultat, jamais halluciné.
+    outil: "ia",
   };
 }
 
@@ -848,6 +854,33 @@ async function appelerClaude(entreprise, cle, modele) {
 // restent Anthropic uniquement : déclenchées une à une par un agent, le
 // risque de 429/crédit épuisé y est sans commune mesure.
 export async function rechercherContactAlternatif(entreprise) {
+  // Étape 0 (gratuite, sans IA, voir annuaireAdministration.js) : tentée
+  // avant tout appel payant/limité. Sans effet pour une entreprise privée
+  // (l'API renvoie simplement 0 résultat) : appelée systématiquement dès
+  // qu'un SIRET existe, jamais besoin de présupposer le secteur au préalable.
+  // Best-effort : une panne de cette API ne doit jamais empêcher de basculer
+  // sur l'IA comme avant.
+  try {
+    const trouve = await rechercherAnnuaireAdministration(entreprise.siret);
+    if (trouve) {
+      return {
+        telephones: trouve.telephone ? [{ numero: trouve.telephone, libelle: "standard", source: trouve.source }] : [],
+        contactRH: null,
+        emailRH: null,
+        emailGeneral: trouve.email,
+        telephone: trouve.telephone,
+        contact: null,
+        source: trouve.source,
+        confiance: "haute",
+        secteurCategorie: null,
+        secteurCategorieLabel: null,
+        outil: "annuaire_administration",
+      };
+    }
+  } catch (e) {
+    console.warn(`[ia] Échec de l'étape 0 (annuaire administration) pour ${entreprise.nom} — poursuite via l'IA :`, e.message);
+  }
+
   const cle = cleApi();
   if (cle) {
     try {
