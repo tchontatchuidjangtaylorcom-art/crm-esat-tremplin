@@ -48,6 +48,7 @@ import { enregistrerRoutesImportFichier } from "./importFichier.js";
 import { enregistrerRoutesDistributionEquipe } from "./distributionEquipe.js";
 import { enregistrerRoutesAnnulationDistribution } from "./annulationDistribution.js";
 import { enregistrerRoutesDistributionEquipes } from "./distributionEquipes.js";
+import { enregistrerRoutesDistributionBinome } from "./distributionBinome.js";
 import { installerJournal, enregistrerRoutesSupervision } from "./journalAudit.js";
 import { enregistrerRoutesFicheClient, lienFicheClient } from "./ficheClient.js";
 import { enregistrerRoutesSuiviAppel, rappelDuSuivi } from "./suiviAppel.js";
@@ -1185,6 +1186,7 @@ enregistrerRoutesAnnulationDistribution(app, {
   libelleStatut: (s) => ISSUES_APPEL[s] || { a_relancer: "À relancer", nouveau: "Nouveau", pdn: "PDN (pas de numéro)", anglais: "Anglais (prospection par mail)" }[s] || s,
 });
 enregistrerRoutesDistributionEquipes(app, { exigerAdmin, ordreFiches: ordreFichesAAttribuer });
+enregistrerRoutesDistributionBinome(app, { exigerAdmin, estManager, estAdmin });
 enregistrerRoutesAppelsAgents(app, { exigerAuth, chargerEntrepriseAutorisee });
 
 // Correction orthographique d'un mail rédigé à la main (boîte mail de la fiche).
