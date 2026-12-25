@@ -50,6 +50,7 @@ import { enregistrerRoutesAnnulationDistribution } from "./annulationDistributio
 import { enregistrerRoutesDistributionEquipes } from "./distributionEquipes.js";
 import { enregistrerRoutesDistributionBinome } from "./distributionBinome.js";
 import { installerJournal, enregistrerRoutesSupervision } from "./journalAudit.js";
+import { enregistrerRoutesContrats } from "./contratsSignature.js";
 import { enregistrerRoutesFicheClient, lienFicheClient } from "./ficheClient.js";
 import { enregistrerRoutesSuiviAppel, rappelDuSuivi } from "./suiviAppel.js";
 import { avecModelesPublic } from "./modelesMailsPublic.js";
@@ -152,6 +153,10 @@ installerJournal(app, {
     s,
 });
 enregistrerRoutesSupervision(app, { exigerSuperAdmin, trouverUtilisateurParId });
+// Signature électronique des contrats (voir contratsSignature.js) : réservée
+// au Super Admin pour l'instant (option d'ouverture à certains managers
+// prévue par la fiche de portage, pas encore câblée).
+enregistrerRoutesContrats(app, { exigerSuperAdmin, trouverUtilisateurParId });
 
 await initDb();
 

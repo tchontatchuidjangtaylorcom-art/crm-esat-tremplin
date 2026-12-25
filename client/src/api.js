@@ -939,4 +939,50 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(donnees),
     }).then(handle),
+
+  // Signature électronique des contrats (onglet Contrats, Super Admin —
+  // voir contratsSignature.js côté serveur).
+  listContratsModeles: () => fetch(`${BASE}/contrats-modeles`).then(handle),
+  sauvegarderContratModele: (code, donnees) =>
+    fetch(`${BASE}/contrats-modeles/${code}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    }).then(handle),
+  listContrats: () => fetch(`${BASE}/contrats`).then(handle),
+  creerContrat: (donnees) =>
+    fetch(`${BASE}/contrats`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    }).then(handle),
+  renvoyerContrat: (id) => fetch(`${BASE}/contrats/${id}/renvoyer`, { method: "POST" }).then(handle),
+  annulerContrat: (id) => fetch(`${BASE}/contrats/${id}/annuler`, { method: "POST" }).then(handle),
+  contresignerContrat: (id, donnees) =>
+    fetch(`${BASE}/contrats/${id}/contresigner`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(donnees),
+    }).then(handle),
+  urlPdfContrat: (id) => `${BASE}/contrats/${id}/pdf`,
+
+  // Page publique de signature (sans connexion, jeton du lien reçu par e-mail).
+  ouvrirSignaturePublique: (jeton) =>
+    fetch(`${BASE}/signature-publique/ouvrir`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jeton }),
+    }).then(handle),
+  envoyerCodeSignaturePublique: (jeton) =>
+    fetch(`${BASE}/signature-publique/envoyer-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jeton }),
+    }).then(handle),
+  signerSignaturePublique: (jeton, donnees) =>
+    fetch(`${BASE}/signature-publique/signer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jeton, ...donnees }),
+    }).then(handle),
 };

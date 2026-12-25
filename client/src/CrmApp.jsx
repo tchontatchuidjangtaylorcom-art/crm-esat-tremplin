@@ -29,6 +29,8 @@ import MesCampagnes from "./pages/MesCampagnes.jsx";
 import BoiteMail from "./pages/BoiteMail.jsx";
 import MonEquipe from "./pages/MonEquipe.jsx";
 import AcademtradeClients from "./pages/AcademtradeClients.jsx";
+import Contrats from "./pages/Contrats.jsx";
+import SignatureContrat from "./pages/SignatureContrat.jsx";
 
 // Espace de travail affiché (OETH, CEE…) envoyé au serveur avec chaque requête /api.
 installerEnteteEspace();
@@ -106,6 +108,11 @@ export default function CrmApp() {
                 pourquoi le serveur les refuse aussi à la création (voir
                 IDENTIFIANTS_RESERVES, espaces.js). */}
             <Route path="/connexion" element={<Connexion />} />
+            {/* Page publique de signature électronique (lien reçu par e-mail,
+                jeton en paramètre ?j=…, voir server/src/contratsSignature.js) —
+                hors de EspaceAuthentifieLayout comme /connexion : pas de
+                connexion requise pour signer un contrat. */}
+            <Route path="/signer-contrat" element={<SignatureContrat />} />
             <Route path="/:espaceCible" element={<PorteEspace />} />
             <Route
               path="/admin/utilisateurs"
@@ -201,6 +208,20 @@ export default function CrmApp() {
                 element={
                   <RequireAuth>
                     <AcademtradeClients />
+                  </RequireAuth>
+                }
+              />
+              {/* Signature électronique des contrats — réservé au
+                  super-administrateur pour l'instant (même principe que
+                  /supervision et /campagnes : adminSeulement côté client est
+                  juste une protection d'affichage, l'accès réel est imposé
+                  côté serveur par exigerSuperAdmin, voir
+                  contratsSignature.js). */}
+              <Route
+                path="/contrats"
+                element={
+                  <RequireAuth adminSeulement>
+                    <Contrats />
                   </RequireAuth>
                 }
               />
