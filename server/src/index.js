@@ -166,6 +166,59 @@ await initDb();
   }
 }
 
+// Rattrapage ponctuel (24/12/2026) : 27 fiches dont le mail RH/recrutement
+// trouvé par l'agent d'enrichissement de VMarket a été mis en principal
+// avant l'ajout du champ contact.emailNote — leur note (la source de
+// l'adresse) a donc été perdue au moment de la promotion. Voir
+// journal_repasse_mails(_2).txt. Remise en place une seule fois : ne touche
+// une fiche que si son e-mail principal correspond encore exactement à ce
+// qui avait été promu et qu'elle n'a pas déjà de note (idempotent, sans
+// danger si la fiche a été modifiée depuis).
+{
+  const RATTRAPAGE_NOTES_MAILS_PROMUS = [
+    { id: "o6l1c-BTjnmpd4jXR_Yhd", email: "recrutement@lechambard.fr", note: "RH/recrutement — lechambard.fr, offres d'emploi" },
+    { id: "zlTudAKqNz-UnzQJ0Noon", email: "recrutement@adsgroup-security.com", note: "RH/recrutement — publications officielles ADS Group Security (réseaux sociaux) — à confirmer" },
+    { id: "HdUzossmb-oLOxc_OKftw", email: "rrh@mvo-h.fr", note: "RH/recrutement — mvo-h.fr, page recrutement" },
+    { id: "AwDP8sz_Lbu09U9FpvgK8", email: "recrutement@40.cerfrance.fr", note: "RH/recrutement — publications officielles Cerfrance Adour Océan (réseaux sociaux) — à confirmer" },
+    { id: "HcExjlWrpQQO0fdZ3ow7e", email: "rh@saferna.fr", note: "RH/recrutement — offres d'emploi SAFER Nouvelle-Aquitaine" },
+    { id: "UjSjpd8e4Q_byn5pV98dp", email: "welcome@simon-transports.fr", note: "RH/recrutement — publications recrutement Transports Simon — à confirmer" },
+    { id: "oZJZeqOWjdrYwYWFmM8Vh", email: "compta.direction@groupltg.com", note: "RH/direction — publication recrutement groupe LTG — à confirmer" },
+    { id: "GMkXWwV3jKwpw2Ap8sZXs", email: "recrutement@g-f-g.fr", note: "RH/recrutement — annonces de recrutement Groupe Georgelin — à confirmer" },
+    { id: "ceo4IXNbwEfCEgVx54_uZ", email: "rh@mayennecommunaute.fr", note: "RH — publications de l'organisme trouvées via Google" },
+    { id: "hI9F5xl1C_scKrowzr7GT", email: "dcgs@ccvhs.fr", note: "Direction générale des services — publications de l'organisme trouvées via Google" },
+    { id: "Pb2jY5m-I49IKAQcTk8Pd", email: "rh@tourouvreauperche.fr", note: "RH — publications de l'organisme trouvées via Google" },
+    { id: "4jSaaZ6eAcMaD_gE3w15g", email: "rh@nouesdesienne.fr", note: "RH — publications de l'organisme trouvées via Google" },
+    { id: "Jvkm4uV0a60VjQAUm0HoI", email: "rh@ccdombes.fr", note: "RH — ccdombes.fr/votre-communaute-de-communes/offres-demploi" },
+    { id: "8Yr_vBGrXoEYSzUDb2qc_", email: "rh@ville-saintflorentin.fr", note: "RH — saint-florentin.fr/emploi + services municipaux" },
+    { id: "ponm4Q8byflNe2IaPkrM5", email: "candidatures-rh@qc.bzh", note: "RH/recrutement — questembert-communaute.fr/la-communaute-de-communes/recrutement" },
+    { id: "OXdFI7i1eFI5S72TCkDkj", email: "drh@lafertemace.fr", note: "DRH — lafertemace.fr/emploi-2 + services-municipaux" },
+    { id: "TXTn5BGXvKSloisIvfFTD", email: "recrutement@comcom-csm.fr", note: "RH/recrutement — combrailles-sioule-morge.fr offres d'emploi" },
+    { id: "X_LGRfDOlyLVXydgmtgsr", email: "recrutement@cc-volvestre.fr", note: "RH/recrutement — volvestre.fr/nous-recrutons" },
+    { id: "aIeId2oR5XktI3OGt9MUr", email: "rh@bretagneromantique.fr", note: "RH — bretagneromantique.fr organigramme + offres d'emploi" },
+    { id: "IzMZCSZGfjZAB8iQrOcVi", email: "rh@vexin-sur-epte.fr", note: "RH — vexin-sur-epte.fr/emploi" },
+    { id: "3h8NYUvKKewkoxscRsNXD", email: "rh@mairie-mamers.fr", note: "RH — mairie-mamers.fr services municipaux + contact" },
+    { id: "fcSZ-rcjLtIOYsXXFdFtw", email: "rh@soultz68.fr", note: "RH — ville-soultz.fr/sinformer/offres-demploi" },
+    { id: "uLzQI8zWWg_a5idwb-926", email: "recrutement@lacanau.fr", note: "RH/recrutement — lacanau.fr/ma-mairie-en-action/recrutement" },
+    { id: "MhEzdFBX-XWKB8AxC3Wsp", email: "ressourceshumaines@laverpilliere.fr", note: "RH — laverpilliere.fr/la-mairie/recrutement" },
+    { id: "pOhRlqmyEbcdBv2AN0khu", email: "pole-rh@ville-labenne.fr", note: "Pôle RH — ville-labenne.fr offres d'emploi" },
+    { id: "dQ3AfeG1Lcoqc9K5O9Avq", email: "rh@mairie-lepouliguen.fr", note: "RH — lepouliguen.fr annuaire des services" },
+    { id: "sY3bvn1_quVQznJW8wZuG", email: "ressources-humaines@mairie-ceret.fr", note: "Ressources humaines — ceret.fr offre d'emploi saison 2027" },
+  ];
+  const toutesLesFiches = [...db.data.entreprises, ...db.data.archives];
+  let rattrapees = 0;
+  for (const { id, email, note } of RATTRAPAGE_NOTES_MAILS_PROMUS) {
+    const e = toutesLesFiches.find((x) => x.id === id);
+    if (e?.contact?.email && e.contact.email.toLowerCase() === email.toLowerCase() && !e.contact.emailNote) {
+      e.contact.emailNote = note;
+      rattrapees++;
+    }
+  }
+  if (rattrapees) {
+    await db.write();
+    console.log(`[contacts] ${rattrapees} note(s) de mail RH rattrapée(s) (voir journal_repasse_mails).`);
+  }
+}
+
 // Liste des agents autorisés sur CEE en plus de l'OETH (demande de Taylor,
 // 2026-11-05) ; tous les autres agents restent limités à l'OETH. La liste
 // elle-même (adresses personnelles) vit dans la variable d'environnement
@@ -2017,8 +2070,10 @@ function ajouterEmailFiche(contact, email, note) {
     .filter(Boolean)
     .map((e) => e.toLowerCase());
   if (connues.includes(email.toLowerCase())) return false;
-  if (!contact.email) contact.email = email;
-  else {
+  if (!contact.email) {
+    contact.email = email;
+    contact.emailNote = note || "";
+  } else {
     contact.emailsAlternatifs = [
       ...(contact.emailsAlternatifs || []),
       { id: nanoid(), email, note, dateAjout: new Date().toISOString() },

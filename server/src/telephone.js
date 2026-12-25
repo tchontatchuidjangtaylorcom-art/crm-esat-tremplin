@@ -36,6 +36,7 @@ function ajouterEmail(contact, email, note) {
   if (connus.includes(propre.toLowerCase())) return;
   if (!contact.email) {
     contact.email = propre;
+    contact.emailNote = note || "";
   } else {
     contact.emailsAlternatifs = [
       ...(contact.emailsAlternatifs || []),
@@ -53,6 +54,7 @@ function ajouterNumero(contact, numero, note) {
   if (!aUnNumeroPrincipal(contact)) {
     contact.telephone = numero.trim();
     contact.telephoneInvalide = false;
+    contact.telephoneNote = note || "";
   } else {
     contact.telephonesAlternatifs = [
       ...(contact.telephonesAlternatifs || []),
@@ -96,6 +98,7 @@ export function reparerChampsContact(contact) {
     if (valide) {
       contact.telephone = valide.numero;
       contact.telephoneInvalide = false;
+      contact.telephoneNote = valide.note || "";
       contact.telephonesAlternatifs = contact.telephonesAlternatifs.filter((t) => t !== valide);
     }
   }

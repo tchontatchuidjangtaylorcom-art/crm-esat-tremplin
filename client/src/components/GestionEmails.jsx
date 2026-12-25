@@ -21,8 +21,10 @@ export default function GestionEmails({ entreprise, onMaj }) {
   const { utilisateur } = useAuth();
   const estAdminConnecte = estAdmin(utilisateur);
   const [emailPrincipal, setEmailPrincipal] = useState(entreprise.contact?.email || "");
+  const [notePrincipale, setNotePrincipale] = useState(entreprise.contact?.emailNote || "");
   // Adresse enregistrée entre-temps (ex. trouvée par Claude en arrière-plan).
   useEffect(() => setEmailPrincipal(entreprise.contact?.email || ""), [entreprise.contact?.email]);
+  useEffect(() => setNotePrincipale(entreprise.contact?.emailNote || ""), [entreprise.contact?.emailNote]);
   const [nouvelEmail, setNouvelEmail] = useState("");
   const [nouvelleNote, setNouvelleNote] = useState("");
   const [enCours, setEnCours] = useState(false);
@@ -48,7 +50,7 @@ export default function GestionEmails({ entreprise, onMaj }) {
 
   async function soumettrePrincipal(ev) {
     ev.preventDefault();
-    await sauvegarderContact({ email: emailPrincipal.trim() || null });
+    await sauvegarderContact({ email: emailPrincipal.trim() || null, emailNote: notePrincipale.trim() || null });
   }
 
   async function ajouter(ev) {
@@ -69,12 +71,19 @@ export default function GestionEmails({ entreprise, onMaj }) {
 
   function definirCommePrincipal(alt) {
     const ancienPrincipal = contact.email;
+    const ancienneNote = contact.emailNote;
     const autres = alternatifs.filter((a) => a.id !== alt.id);
     if (ancienPrincipal && ancienPrincipal !== alt.email) {
-      autres.push({ id: idUnique(), email: ancienPrincipal, note: "Ancien e-mail principal", dateAjout: new Date().toISOString() });
+      autres.push({
+        id: idUnique(),
+        email: ancienPrincipal,
+        note: ancienneNote || "Ancien e-mail principal",
+        dateAjout: new Date().toISOString(),
+      });
     }
-    sauvegarderContact({ email: alt.email, emailsAlternatifs: autres });
+    sauvegarderContact({ email: alt.email, emailNote: alt.note || "", emailsAlternatifs: autres });
     setEmailPrincipal(alt.email);
+    setNotePrincipale(alt.note || "");
   }
 
   function retirer(alt) {
@@ -93,8 +102,15 @@ export default function GestionEmails({ entreprise, onMaj }) {
       )
     )
       return;
-    const updated = await sauvegarderContact({ email: suivante?.email || null, emailsAlternatifs: autres });
-    if (updated) setEmailPrincipal(suivante?.email || "");
+    const updated = await sauvegarderContact({
+      email: suivante?.email || null,
+      emailNote: suivante?.note || null,
+      emailsAlternatifs: autres,
+    });
+    if (updated) {
+      setEmailPrincipal(suivante?.email || "");
+      setNotePrincipale(suivante?.note || "");
+    }
   }
 
   return (
@@ -107,6 +123,16 @@ export default function GestionEmails({ entreprise, onMaj }) {
             value={emailPrincipal}
             onChange={(e) => setEmailPrincipal(e.target.value)}
             placeholder="contact@entreprise.fr"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1.5 text-sm"
+          />
+        </label>
+        <label className="text-xs text-slate-500 dark:text-slate-400 w-28">
+          Note
+          <input
+            type="text"
+            value={notePrincipale}
+            onChange={(e) => setNotePrincipale(e.target.value)}
+            placeholder="ex : RH"
             className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1.5 text-sm"
           />
         </label>

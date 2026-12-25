@@ -67,7 +67,7 @@ export default function GestionTelephones({ entreprise, onMaj, compact = false }
     // par erreur) : le nouveau numéro le devient directement, et apparaît
     // aussitôt dans le bandeau ☎ en haut de la fiche.
     if (!estNumeroAffichable(contact.telephone)) {
-      sauvegarderContact({ telephone: nouveauNumero.trim(), telephoneInvalide: false });
+      sauvegarderContact({ telephone: nouveauNumero.trim(), telephoneInvalide: false, telephoneNote: nouvelleNote.trim() || null });
     } else {
       const nouvelleEntree = {
         id: idUnique(),
@@ -83,16 +83,22 @@ export default function GestionTelephones({ entreprise, onMaj, compact = false }
 
   function definirCommePrioritaire(alt) {
     const ancienPrincipal = contact.telephone;
+    const ancienneNote = contact.telephoneNote;
     const autres = alternates.filter((a) => a.id !== alt.id);
     if (ancienPrincipal && ancienPrincipal !== alt.numero) {
       autres.push({
         id: idUnique(),
         numero: ancienPrincipal,
-        note: "Ancien numéro principal",
+        note: ancienneNote || "Ancien numéro principal",
         dateAjout: new Date().toISOString(),
       });
     }
-    sauvegarderContact({ telephone: alt.numero, telephoneInvalide: false, telephonesAlternatifs: autres });
+    sauvegarderContact({
+      telephone: alt.numero,
+      telephoneInvalide: false,
+      telephoneNote: alt.note || "",
+      telephonesAlternatifs: autres,
+    });
   }
 
   function remplacerPrincipal(ev) {
@@ -109,7 +115,7 @@ export default function GestionTelephones({ entreprise, onMaj, compact = false }
     // l'en retire (il devient le principal).
     const autres = alternates.filter((a) => a.numero.replace(/\D/g, "") !== numero.replace(/\D/g, ""));
     sauvegarderContact(
-      { telephone: numero, telephoneInvalide: false, telephonesAlternatifs: autres },
+      { telephone: numero, telephoneInvalide: false, telephoneNote: null, telephonesAlternatifs: autres },
       estNumeroAffichable(ancien) ? `Numéro principal remplacé : ${ancien} → ${numero}.` : `Numéro principal ajouté : ${numero}.`
     );
     setRemplacement(null);
@@ -123,8 +129,8 @@ export default function GestionTelephones({ entreprise, onMaj, compact = false }
     const [suivant, ...reste] = alternates;
     sauvegarderContact(
       suivant
-        ? { telephone: suivant.numero, telephoneInvalide: false, telephonesAlternatifs: reste }
-        : { telephone: "", telephoneInvalide: false },
+        ? { telephone: suivant.numero, telephoneInvalide: false, telephoneNote: suivant.note || null, telephonesAlternatifs: reste }
+        : { telephone: "", telephoneInvalide: false, telephoneNote: null },
       suivant
         ? `Numéro principal supprimé : ${ancien} (remplacé par ${suivant.numero}).`
         : `Numéro principal supprimé : ${ancien}.`
@@ -140,6 +146,7 @@ export default function GestionTelephones({ entreprise, onMaj, compact = false }
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-slate-500 dark:text-slate-400">
           Numéro principal : <BoutonAppel entreprise={entreprise} variant="lien" />
+          {contact.telephoneNote ? ` — ${contact.telephoneNote}` : ""}
         </p>
         <span className="flex items-center gap-1 shrink-0">
           {enCours && <span className="text-[10px] text-slate-400">Enregistrement…</span>}
